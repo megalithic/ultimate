@@ -14,6 +14,7 @@ const IMAGE_TYPES: Record<string, string> = {
   '.gif': 'image/gif',
 }
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i
+const O_NOFOLLOW_ANY = 0x20000000
 const MAX_PATH = 1024
 export const MARKDOWN = /\.(md|markdown)$/i
 
@@ -134,24 +135,27 @@ export async function readImage(input: unknown, roots: readonly string[]) {
 }
 
 async function readBuffer(file: Resolved, policy: Policy) {
-  const handle = await open(file.absolute, constants.O_RDONLY | constants.O_NOFOLLOW).catch(
+  const nofollow = process.platform === 'darwin' ? O_NOFOLLOW_ANY : constants.O_NOFOLLOW
+  const handle = await open(file.absolute, constants.O_RDONLY | nofollow).catch(
     (error: unknown) => {
       throw errnoCode(error) === 'ELOOP' ? changed(file.path) : error
     },
   )
   try {
     const opened = await handle.stat()
-    const now = await real(file.absolute)
-    const there = now === undefined ? undefined : await stat(now).catch(ignoring(isMissing))
-    if (
-      !opened.isFile() ||
-      !now ||
-      !inside(file.root, now) ||
-      !policy.extensions.test(now) ||
-      there?.dev !== opened.dev ||
-      there.ino !== opened.ino
-    )
-      throw changed(file.path)
+    if (!opened.isFile()) throw changed(file.path)
+    if (process.platform !== 'darwin') {
+      const now = await real(file.absolute)
+      const there = now === undefined ? undefined : await stat(now).catch(ignoring(isMissing))
+      if (
+        !now ||
+        !inside(file.root, now) ||
+        !policy.extensions.test(now) ||
+        there?.dev !== opened.dev ||
+        there.ino !== opened.ino
+      )
+        throw changed(file.path)
+    }
     const buffer = Buffer.alloc(policy.maxBytes + 1)
     let length = 0
     while (length < buffer.length) {

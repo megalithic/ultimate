@@ -1,4 +1,4 @@
-import { appendFile, mkdir, realpath, symlink, writeFile } from 'node:fs/promises'
+import { appendFile, cp, mkdir, realpath, rename, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { git } from '../../../lib/git.ts'
@@ -66,6 +66,21 @@ it('refuses a file that grew past 2 MB after it was checked, and reads one that 
   await appendFile(join(project, 'big.md'), 'xx')
   await expect(readResolved(checked)).rejects.toThrow(/larger than 2 MB/)
 })
+
+it.runIf(process.platform === 'darwin')(
+  'refuses a parent replaced by a symlink after resolving',
+  async () => {
+    const { checkout, roots } = await fixture()
+    const file = await resolveMarkdown('notes/a.md', roots)
+    expect((await readResolved(file)).text).toBe('# A\n')
+    await cp(join(checkout, 'notes'), join(checkout, 'copy'), {
+      recursive: true,
+    })
+    await rename(join(checkout, 'notes'), join(checkout, 'original'))
+    await symlink(join(checkout, 'copy'), join(checkout, 'notes'))
+    await expect(readResolved(file)).rejects.toThrow(/changed while it was read/)
+  },
+)
 
 it('reads only bounded images inside the roots, including after resolving symlinks', async () => {
   const { base, project, roots } = await fixture()
