@@ -36,13 +36,16 @@ export const FolderAction = actionRef<
   ReaderFolder
 >('reader', 'folder')
 
+/** User only: explicitly grant one real absolute markdown file outside the project; expands `~/`. */
+export const GrantAction = actionRef<{ path: string }, { absolute: string }>('reader', 'grant')
+
 /** On the root conversation: each file's thread, by the file's real absolute path. */
 export const ThreadsDoc = docRef<{ threads: Record<string, Thread> }>('reader.threads')
 
 /**
  * User only: `{ path, conversation? }` → the markdown file (`.md`/`.markdown`, at most 2 MB). A relative path resolves
  * in `conversation`'s ready worktree of the project's repository, then the project root; an absolute one must lie
- * inside those. Throws on anything outside them after symlinks are resolved.
+ * inside those or have a file grant (including eligible direct siblings). Relative paths never use grants.
  */
 export const ReadAction = actionRef<{ path: string; conversation?: ConversationId }, ReadFile>(
   'reader',

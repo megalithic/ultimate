@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { homedir } from 'node:os'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { defineDoc, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
@@ -10,6 +11,8 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { LineageApi } from '../lineage/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
 import {
+  activeGrants,
+  grantFile,
   checkoutRoots,
   gitCommonDir,
   markdownPaths,
@@ -17,10 +20,12 @@ import {
   readResolved,
   resolveMarkdown,
 } from './paths.ts'
+import type { Grant } from './paths.ts'
 import { readFolder } from './folder.ts'
 import {
   FilesAction,
   FolderAction,
+  GrantAction,
   ImageAction,
   ReadAction,
   ThreadAction,
@@ -42,7 +47,25 @@ const Threads = defineDoc<{ threads: Record<string, Thread> }>({
   fork: 'initial',
   initial: () => ({ threads: {} }),
 })
-export const docs = [Threads]
+const Grants = defineDoc<{ grants: Grant[] }>({
+  kind: 'reader.grants',
+  checkpointWhen: () => false,
+  version: 1,
+  scope: 'conversation',
+  history: 'latest',
+  fork: 'initial',
+  initial: () => ({ grants: [] }),
+})
+export const docs = [Threads, Grants]
+
+async function grantsOf(host: ExtensionHost) {
+  const grants = await host.harness().commit(async (tx) => {
+    const doc = await tx.doc(Grants, ROOT_CONVERSATION_ID)
+    doc.grants = activeGrants(doc.grants)
+    return doc.grants
+  }, context)
+  return { grants, home: homedir() }
+}
 
 const fieldOf = (args: unknown, name: string): unknown =>
   args && typeof args === 'object' && !Array.isArray(args)
@@ -80,21 +103,41 @@ const threadDeps = (host: ExtensionHost): ThreadDeps => ({
     }, context),
 })
 
-export const userActions = ['read', 'image', 'files', 'thread', 'folder']
+export const userActions = ['grant', 'read', 'image', 'files', 'thread', 'folder']
 
 export const actions = {
+  grant: implementAction(GrantAction, async (args, { host }) => {
+    const { absolute } = await grantFile(fieldOf(args, 'path'))
+    await host.harness().commit(async (tx) => {
+      const doc = await tx.doc(Grants, ROOT_CONVERSATION_ID)
+      doc.grants = activeGrants([
+        ...doc.grants.filter((grant) => grant.absolute !== absolute),
+        { absolute, time: Date.now() },
+      ])
+    }, context)
+    return { absolute }
+  }),
   folder: implementAction(FolderAction, async (args, { host }) =>
     readFolder(
       { path: fieldOf(args, 'path'), dir: fieldOf(args, 'dir') },
       await rootsOf(host, conversationOf(args)),
+      await grantsOf(host),
     ),
   ),
   image: implementAction(ImageAction, async (args, { host }) =>
-    readImage(fieldOf(args, 'path'), await rootsOf(host, conversationOf(args))),
+    readImage(
+      fieldOf(args, 'path'),
+      await rootsOf(host, conversationOf(args)),
+      await grantsOf(host),
+    ),
   ),
   read: implementAction(ReadAction, async (args, { host }) => {
     const file = await readResolved(
-      await resolveMarkdown(fieldOf(args, 'path'), await rootsOf(host, conversationOf(args))),
+      await resolveMarkdown(
+        fieldOf(args, 'path'),
+        await rootsOf(host, conversationOf(args)),
+        await grantsOf(host),
+      ),
     )
     return {
       path: file.path,
@@ -133,7 +176,11 @@ export const actions = {
   thread: implementAction(ThreadAction, async (args, { host }) => {
     const from = conversationOf(args)
     if (from === undefined) throw new Error('Name the conversation the file was opened from')
-    const file = await resolveMarkdown(fieldOf(args, 'path'), await rootsOf(host, from))
+    const file = await resolveMarkdown(
+      fieldOf(args, 'path'),
+      await rootsOf(host, from),
+      await grantsOf(host),
+    )
     const { thread, started } = await threadFor(threadDeps(host), file, from)
     return { ...thread, started }
   }),

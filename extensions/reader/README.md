@@ -39,6 +39,16 @@ appear as one muted provenance line under the title; the raw front matter remain
 With text selected in the reading pane, press `c` or, on macOS, ⌃A to comment on it. These shortcuts do nothing
 while typing or while a comment is being written; ⌘A keeps its normal select-all behaviour.
 
+## Files outside the project
+
+A user-only `grant { path }` action explicitly allows one real absolute markdown file (also accepting `~/`).
+Inbox's Open in Reader integration can grant first, then emit `reader:open`; opening a path or a failed read never
+grants it automatically. Reader knows no Inbox ids. Grants live in `reader.grants` on the root conversation,
+expire after 30 days and keep at most the newest 200. They never widen project roots or resolve relative paths.
+Direct markdown and image siblings are allowed except in the home folder, `/`, or under a temporary root.
+No parent or subfolder is included. Folder navigation lists only readable markdown siblings, with no subfolders;
+`folder { dir }` stays project-only. Reads and threads use the same resolver and guarded file reads.
+
 ## A thread per file
 
 Opening a file starts nothing. The first Send on a file starts its **thread**: a lineage branch of the conversation
@@ -112,8 +122,8 @@ User-only actions (`refs.ts`), so codemode cannot call them:
 
 - `read { path, conversation? }` → `{ path, absolute, root, text, mtime }`. `.md`/`.markdown` regular files up to 2 MB.
   A relative path resolves in the conversation's worktree, then the project root; an absolute one must be inside those
-  roots. The worktree counts only while the workspaces index has it ready and its Git common dir is the project's
-  (`paths.ts` `checkoutRoots`); an agent's cwd never does, since it can be any folder. Roots and target are compared
+  roots or allowed by an explicit grant as above. The worktree counts only while the workspaces index has it ready
+  and its Git common dir is the project's (`paths.ts` `checkoutRoots`); an agent's cwd never does, since it can be any folder. Roots and target are compared
   after `realpath`, so `..`, `~` and symlinks pointing out are refused. The file is then read through one handle
   opened without following a final symlink, whose real path must still be inside the root and the same file (device
   and inode), at most 2 MB plus one byte, so a swap or growth after the check is refused (`paths.ts` `readResolved`).
@@ -131,6 +141,6 @@ User-only actions (`refs.ts`), so codemode cannot call them:
 
 The reader reads local markdown and image files and uploads comment screenshots to the host's attachments folder.
 Images in a read file are sent to the browser, not stored in a document or sent to a model; images outside the
-allowed roots cannot be read. Its thread state is the `reader.threads` document: each file's absolute path, relative
-path and thread, never its text or comments. Drafts stay in this browser's local storage
+allowed roots or file grants cannot be read. Its thread state is the `reader.threads` document: each file's absolute
+path, relative path and thread, never its text or comments. Drafts stay in this browser's local storage
 until sent or discarded. Sent comments live in the chosen recipient conversation (the file's thread by default).

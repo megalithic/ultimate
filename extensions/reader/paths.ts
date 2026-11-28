@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
 import { open, realpath, stat } from 'node:fs/promises'
-import { extname, isAbsolute, relative, resolve } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, extname, isAbsolute, relative, resolve } from 'node:path'
 import { errnoCode, ignoring, isMissing, meansNone } from '../../lib/errors.ts'
 import { git } from '../../lib/git.ts'
 
@@ -28,6 +29,7 @@ export type Resolved = {
   root: string
   size: number
   mtime: number
+  granted?: true
 }
 
 export type Workspace = { state?: string; path?: string }
@@ -75,8 +77,91 @@ const imagePolicy = {
 }
 type Policy = typeof markdownPolicy
 
-export const resolveMarkdown = (input: unknown, roots: readonly string[]) =>
-  resolveFile(input, roots, markdownPolicy)
+export type Grant = { absolute: string; time: number }
+export type GrantAccess = {
+  grants: readonly Grant[]
+  home: string
+  now?: number
+}
+
+export const activeGrants = (grants: readonly Grant[], now = Date.now()) =>
+  grants
+    .filter((grant) => grant.time > now - 30 * 24 * 60 * 60 * 1000)
+    .toSorted((a, b) => a.time - b.time)
+    .slice(-200)
+
+const expandHome = (path: string, home: string) =>
+  path.startsWith('~/') ? resolve(home, path.slice(2)) : path
+
+export async function grantFile(input: unknown, home = homedir()) {
+  if (typeof input !== 'string') throw new Error('Name a markdown file')
+  const path = expandHome(input.trim(), home)
+  if (!isAbsolute(path)) throw new Error('Grant an absolute path')
+  if (path.length > MAX_PATH || path.includes('\0')) throw new Error('That is not a file path')
+  if (!MARKDOWN.test(path)) throw new Error('Only markdown files can be read here')
+  const target = await real(path)
+  if (!target) throw new Error(`No such file: ${path}`)
+  return resolvedFile(target, dirname(target), markdownPolicy)
+}
+
+export async function allowsSiblings(folder: string, home: string) {
+  if (folder === '/' || folder === home || folder === (await real(home))) return false
+  const temps = [
+    await real(tmpdir()),
+    '/tmp',
+    '/private/tmp',
+    '/var/folders',
+    '/private/var/folders',
+  ]
+  return !temps.some((root) => root && (folder === root || inside(root, folder)))
+}
+
+async function resolveGranted(input: string, access: GrantAccess, policy: Policy) {
+  const path = expandHome(input, access.home)
+  if (!isAbsolute(path)) throw new Error(`${input} is outside the project`)
+  if (path.length > MAX_PATH || path.includes('\0')) throw new Error('That is not a file path')
+  if (!policy.extensions.test(path)) throw new Error(`Only ${policy.kind} files can be read here`)
+  const target = await real(path)
+  if (!target) throw new Error(`No such file: ${path}`)
+  const folder = dirname(target)
+  const grants = activeGrants(access.grants, access.now)
+  const exact = grants.some((grant) => grant.absolute === target)
+  const sibling =
+    !exact &&
+    grants.some((grant) => dirname(grant.absolute) === folder) &&
+    (await allowsSiblings(folder, access.home))
+  if (!exact && !sibling) throw new Error(`${path} is outside the project`)
+  return {
+    ...(await resolvedFile(target, folder, policy)),
+    granted: true as const,
+  }
+}
+
+async function resolveAllowed(
+  input: unknown,
+  roots: readonly string[],
+  policy: Policy,
+  access?: GrantAccess,
+) {
+  if (access && typeof input === 'string' && input.trim().startsWith('~/'))
+    return resolveGranted(input.trim(), access, policy)
+  try {
+    return await resolveFile(input, roots, policy)
+  } catch (error) {
+    if (
+      !access ||
+      typeof input !== 'string' ||
+      !isAbsolute(input.trim()) ||
+      !(error instanceof Error) ||
+      !/outside the project|No such file/.test(error.message)
+    )
+      throw error
+    return resolveGranted(input.trim(), access, policy)
+  }
+}
+
+export const resolveMarkdown = (input: unknown, roots: readonly string[], access?: GrantAccess) =>
+  resolveAllowed(input, roots, markdownPolicy, access)
 
 async function resolveFile(
   input: unknown,
@@ -104,20 +189,23 @@ async function resolveFile(
       outside = true
       continue
     }
-    if (!policy.extensions.test(target))
-      throw new Error(`Only ${policy.kind} files can be read here`)
-    const info = await stat(target)
-    if (!info.isFile()) throw new Error(`${path} is not a file`)
-    if (info.size > policy.maxBytes) throw tooLarge(path, policy.maxBytes)
-    return {
-      path: relative(root, target),
-      absolute: target,
-      root,
-      size: info.size,
-      mtime: info.mtimeMs,
-    }
+    return resolvedFile(target, root, policy)
   }
   throw new Error(outside ? `${path} is outside the project` : `No such file: ${path}`)
+}
+
+async function resolvedFile(target: string, root: string, policy: Policy): Promise<Resolved> {
+  if (!policy.extensions.test(target)) throw new Error(`Only ${policy.kind} files can be read here`)
+  const info = await stat(target)
+  if (!info.isFile()) throw new Error(`${target} is not a file`)
+  if (info.size > policy.maxBytes) throw tooLarge(target, policy.maxBytes)
+  return {
+    path: relative(root, target),
+    absolute: target,
+    root,
+    size: info.size,
+    mtime: info.mtimeMs,
+  }
 }
 
 export async function readResolved(file: Resolved) {
@@ -125,8 +213,8 @@ export async function readResolved(file: Resolved) {
   return { ...read, text: buffer.toString('utf8') }
 }
 
-export async function readImage(input: unknown, roots: readonly string[]) {
-  const file = await resolveFile(input, roots, imagePolicy)
+export async function readImage(input: unknown, roots: readonly string[], access?: GrantAccess) {
+  const file = await resolveAllowed(input, roots, imagePolicy, access)
   const { buffer } = await readBuffer(file, imagePolicy)
   return {
     data: buffer.toString('base64'),

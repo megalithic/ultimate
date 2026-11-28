@@ -1,6 +1,7 @@
 import { readdir, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 import { inside, MARKDOWN, real, resolveMarkdown } from './paths.ts'
+import type { GrantAccess } from './paths.ts'
 import type { ReaderFolder } from './refs.ts'
 import { SKIP } from './walk.ts'
 
@@ -22,15 +23,18 @@ async function directory(input: unknown, roots: readonly string[]) {
 export async function readFolder(
   args: { path?: unknown; dir?: unknown },
   roots: readonly string[],
+  access?: GrantAccess,
 ): Promise<ReaderFolder> {
   const location =
     args.dir !== undefined
       ? await directory(args.dir, roots)
-      : await resolveMarkdown(args.path, roots).then((file) => ({
+      : await resolveMarkdown(args.path, roots, access).then((file) => ({
+          granted: file.granted,
           root: file.root,
           absolute: dirname(file.absolute),
         }))
   const { root, absolute } = location
+  const granted = 'granted' in location && location.granted
   const entries = await readdir(absolute, { withFileTypes: true })
   const files: ReaderFolder['files'] = []
   const folders: ReaderFolder['folders'] = []
@@ -40,7 +44,16 @@ export async function readFolder(
       name: entry.name,
       path: relative(root, join(absolute, entry.name)),
     }
-    if (entry.isDirectory()) folders.push(item)
+    if (granted) {
+      if (!entry.isFile() || !MARKDOWN.test(entry.name)) continue
+      try {
+        await resolveMarkdown(join(absolute, entry.name), roots, access)
+      } catch (error) {
+        if (!(error instanceof Error)) throw error
+        continue
+      }
+      files.push(item)
+    } else if (entry.isDirectory()) folders.push(item)
     else if (entry.isFile() && MARKDOWN.test(entry.name)) files.push(item)
   }
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
