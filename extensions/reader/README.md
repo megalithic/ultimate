@@ -44,7 +44,7 @@ while typing or while a comment is being written; ⌘A keeps its normal select-a
 Opening a file starts nothing. The first Send on a file starts its **thread**: a lineage branch of the conversation
 the file was opened from (the shown one), whose first input is that Send's review, so it carries only the comments on
 that file. From then on the reader docks the thread whenever it shows that file, whichever conversation is shown, and
-every Send on the file goes to it. Threads are kept by the file's absolute path in the `reader.threads` document on
+the main Send on the file goes to it. Threads are kept by the file's absolute path in the `reader.threads` document on
 the root conversation (`threads.ts`, `server.ts` `thread`). A thread whose conversation is gone is replaced by a new
 branch on the next Send. With a thread, the file is read from the conversation the thread branched from.
 
@@ -84,7 +84,7 @@ comments name. When the file changes, a draft follows its text (`place`): same l
 reappears, else the line holding its excerpt's first words; if the text is gone it stays at its old line marked **text
 changed**.
 
-The footer reads `N comments · + note · Discard · Send to #<id>` and shows while comments or a note remain. Send asks
+The footer reads `N comments · + note · Discard · Send to #<id>` and shows while comments or a note remain. The main Send asks
 `thread` for the file's thread, then calls Review's user-only `send` on it with `spec: "read:<absolute path>"` and every
 comment as `{ file: <relative path>, side: "new", start, end, excerpt, text }`, sorted by line, plus the optional note.
 Send stays disabled, with the reason, while there is no comment, the note or a comment is over Review's 4,000
@@ -92,6 +92,12 @@ characters, or there are more than 50 comments (`sendProblem`). When it lands, o
 cleared, under the key of the file Send started from even if another file is shown by then (`sendDrafts`); if the
 browser refuses to clear them, the bar reads `Sent to #<id>, but its drafts could not be cleared`. The thread gets it as one `review.comments` input, which this extension renders as a card
 (`card.solid.tsx`) for `read:` specs only; every other review keeps Review's card.
+
+## Send to…
+
+The main Send button keeps using the file's thread. Its adjoining menu sends the same review directly to the
+shown conversation, @ultimate, or one of five recent conversations, without creating or changing the file's thread.
+Draft clearing is unchanged; the result bar identifies the conversation that received it.
 
 ## Decisions
 
@@ -127,4 +133,4 @@ The reader reads local markdown and image files and uploads comment screenshots 
 Images in a read file are sent to the browser, not stored in a document or sent to a model; images outside the
 allowed roots cannot be read. Its thread state is the `reader.threads` document: each file's absolute path, relative
 path and thread, never its text or comments. Drafts stay in this browser's local storage
-until sent or discarded. Sent comments live only in the file's thread.
+until sent or discarded. Sent comments live in the chosen recipient conversation (the file's thread by default).
