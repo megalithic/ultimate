@@ -53,6 +53,26 @@ export function blocksOf(source: string, split: (markdown: string) => string[]):
   return blocks
 }
 
+export const SECTION_NAV_THRESHOLD = 4
+
+function nodeText(node: Nodes): string {
+  if ('value' in node) return node.value
+  return 'children' in node ? node.children.map(nodeText).join('') : ''
+}
+
+export function sectionsOf(source: string) {
+  const front = frontMatterOf(source)
+  const text = front.replace(/[^\n]/g, ' ') + source.slice(front.length)
+  const sections = markdownTree
+    .parse(text)
+    .children.flatMap((node) =>
+      node.type === 'heading' && node.depth === 2
+        ? [{ line: node.position!.start.line, text: nodeText(node) }]
+        : [],
+    )
+  return sections.length >= SECTION_NAV_THRESHOLD ? sections : []
+}
+
 export const normal = (text: string) =>
   text
     .toLowerCase()

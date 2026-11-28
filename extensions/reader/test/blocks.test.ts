@@ -11,11 +11,23 @@ import {
   place,
   readSpec,
   selectedLines,
+  sectionsOf,
   shownText,
 } from '../blocks.ts'
 
 const split = (markdown: string) => blockSplitterKeepingFinishedBlocks()(markdown)
 const whole = (markdown: string) => [markdown]
+
+it('shows section navigation only for four headings and ignores fenced headings', () => {
+  const three = '# Title\n\n## One\n\n```md\n## Not a section\n```\n\n## Two\n\n## **Three**\n'
+  expect(sectionsOf(three)).toEqual([])
+  expect(sectionsOf(three + '\n## Four')).toEqual([
+    { line: 3, text: 'One' },
+    { line: 9, text: 'Two' },
+    { line: 11, text: 'Three' },
+    { line: 13, text: 'Four' },
+  ])
+})
 
 const SAMPLE = [
   '---',

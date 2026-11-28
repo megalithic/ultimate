@@ -32,7 +32,8 @@ focus, so the agent's edits show while you read. Prose and comment cards keep a 
 (including diagrams), tables and image-only paragraphs expand into the centred, padded content area up to 72rem.
 
 A quiet folder sidebar lists sibling markdown files and expandable subfolders; the current file is marked.
-On phones, **Folder** opens the same navigation in a sheet.
+On phones, **Folder** opens the same navigation in a sheet. With four or more `##` sections, **On this page**
+links to each section and marks the section in view.
 
 With text selected in the reading pane, press `c` or, on macOS, ⌃A to comment on it. These shortcuts do nothing
 while typing or while a comment is being written; ⌘A keeps its normal select-all behaviour.

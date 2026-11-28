@@ -1,7 +1,8 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { createSignal, For, Show } from 'solid-js'
+import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { ROOT, useAction, errorMessage } from '@/sdk/solid'
+import { sectionsOf } from './blocks.ts'
 import { openReader } from './link.solid.tsx'
 import { FolderAction } from './refs.ts'
 import type { ReaderFolder, ReadFile } from './refs.ts'
@@ -40,7 +41,52 @@ export function FolderSidebar(props: {
           />
         )}
       </Show>
+      <SectionNav file={props.file} onOpen={props.onOpen} />
     </nav>
+  )
+}
+
+function SectionNav(props: { file: ReadFile; onOpen?: () => void }) {
+  const sections = createMemo(() => sectionsOf(props.file.text))
+  const [active, setActive] = createSignal<number>()
+  onSettled(() => {
+    const scroller = document.querySelector('[data-reader-scroll]')
+    const read = () => {
+      const top = scroller?.getBoundingClientRect().top ?? 0
+      let current = sections()[0]?.line
+      for (const section of sections()) {
+        const heading = scroller?.querySelector(`[data-start="${section.line}"]`)
+        if (heading && heading.getBoundingClientRect().top <= top + 80) current = section.line
+      }
+      setActive(current)
+    }
+    scroller?.addEventListener('scroll', read, { passive: true })
+    read()
+    return () => scroller?.removeEventListener('scroll', read)
+  })
+  return (
+    <Show when={sections().length}>
+      <div class="sticky inset-bs-0 space-y-1 border-bs border-border/60 bg-background pbs-3">
+        <p>On this page</p>
+        <For each={sections()}>
+          {(section) => (
+            <Button
+              aria-label={`Read section ${section.text} at line ${section.line}`}
+              aria-current={active() === section.line ? 'location' : undefined}
+              class="h-auto w-full justify-start whitespace-normal text-start font-normal aria-[current=location]:text-foreground"
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                openReader({ path: props.file.absolute, line: section.line })
+                props.onOpen?.()
+              }}
+            >
+              {section.text}
+            </Button>
+          )}
+        </For>
+      </div>
+    </Show>
   )
 }
 
