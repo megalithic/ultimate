@@ -247,6 +247,24 @@ export function hrefTarget(href: string): Target | undefined {
 
 const markdownTree = unified().use(remarkParse).use(remarkGfm)
 
+export function imageRefs(source: string) {
+  const tree = markdownTree.parse(source)
+  const definitions = new Map<string, string>()
+  const images: string[] = []
+  const visit = (node: Nodes, collect: boolean) => {
+    if (node.type === 'definition') definitions.set(node.identifier, node.url)
+    if (collect && node.type === 'image') images.push(node.url)
+    if (collect && node.type === 'imageReference') {
+      const url = definitions.get(node.identifier)
+      if (url) images.push(url)
+    }
+    if ('children' in node) for (const child of node.children) visit(child, collect)
+  }
+  visit(tree, false)
+  visit(tree, true)
+  return [...new Set(images)]
+}
+
 export type DecisionOption = { key: string; text: string; recommended: boolean }
 export type Decision = { number: number; topic: string; line: number; options: DecisionOption[] }
 

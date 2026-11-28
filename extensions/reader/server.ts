@@ -21,8 +21,10 @@ import {
   resolveMarkdown,
 } from './paths.ts'
 import type { Grant } from './paths.ts'
+import { bundle } from './bundle.ts'
 import { readFolder } from './folder.ts'
 import {
+  BundleAction,
   FilesAction,
   FolderAction,
   GrantAction,
@@ -99,9 +101,12 @@ const threadDeps = (host: ExtensionHost): ThreadDeps => ({
     }, context),
 })
 
-export const userActions = ['grant', 'read', 'image', 'files', 'thread', 'folder']
+export const userActions = ['grant', 'read', 'image', 'files', 'thread', 'folder', 'bundle']
 
 export const actions = {
+  bundle: implementAction(BundleAction, async (args, { host }) =>
+    bundle(fieldOf(args, 'path'), await rootsOf(host, conversationOf(args)), await grantsOf(host)),
+  ),
   grant: implementAction(GrantAction, async (args, { host }) => {
     const { absolute } = await grantFile(fieldOf(args, 'path'))
     await host.harness().commit(async (tx) => {

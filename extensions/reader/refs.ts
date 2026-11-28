@@ -51,6 +51,12 @@ export const ReadAction = actionRef<{ path: string; conversation?: ConversationI
   'reader',
   'read',
 )
+/** User only: bundle a guarded markdown path and its relative images as a base64 zip, with skipped references. */
+export const BundleAction = actionRef<
+  { path: string; conversation?: ConversationId },
+  { name: string; data: string; skipped: string[] }
+>('reader', 'bundle')
+
 /** User only: a PNG, JPEG, WebP or GIF up to 8 MB, resolved within the same roots as `read`. */
 export const ImageAction = actionRef<
   { path: string; conversation?: ConversationId },
