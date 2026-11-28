@@ -28,7 +28,7 @@ export const ImageAction = actionRef<
   { path: string; conversation?: ConversationId },
   { data: string; mimeType: string }
 >('reader', 'image')
-/** User only: `{ conversation? }` → the markdown files Git tracks or would track in that checkout, newest first. */
+/** User only: `{ conversation? }` → markdown Git tracks or would track, or a bounded walk of non-git folders, newest first. */
 export const FilesAction = actionRef<{ conversation?: ConversationId } | null, ReaderFiles>(
   'reader',
   'files',

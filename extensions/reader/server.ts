@@ -21,6 +21,7 @@ import { FilesAction, ImageAction, ReadAction, ThreadAction, ThreadsDoc } from '
 import type { Thread } from './refs.ts'
 import { threadFor } from './threads.ts'
 import type { ThreadDeps } from './threads.ts'
+import { walkMarkdown } from './walk.ts'
 
 const FILES_LIMIT = 2000
 
@@ -91,12 +92,18 @@ export const actions = {
   }),
   files: implementAction(FilesAction, async (args, ctx) => {
     const [cwd] = (await rootsOf(ctx.host, conversationOf(args))) as [string]
-    const { stdout } = await ctx.exec(
-      'git',
-      ['ls-files', '-z', '-co', '--exclude-standard', '--', '*.md', '*.markdown'],
-      { cwd },
-    )
-    const paths = markdownPaths(stdout)
+    let paths: string[]
+    let truncated = false
+    if ((await gitCommonDir(cwd)) === undefined) {
+      ;({ paths, truncated } = await walkMarkdown(cwd, ctx.signal))
+    } else {
+      const { stdout } = await ctx.exec(
+        'git',
+        ['ls-files', '-z', '-co', '--exclude-standard', '--', '*.md', '*.markdown'],
+        { cwd },
+      )
+      paths = markdownPaths(stdout)
+    }
     const files = await Promise.all(
       paths.map(async (path) => ({
         path,
@@ -104,7 +111,10 @@ export const actions = {
       })),
     )
     const present = files.filter((file) => file.mtime > 0).toSorted((a, b) => b.mtime - a.mtime)
-    return { files: present.slice(0, FILES_LIMIT), truncated: present.length > FILES_LIMIT }
+    return {
+      files: present.slice(0, FILES_LIMIT),
+      truncated: truncated || present.length > FILES_LIMIT,
+    }
   }),
   thread: implementAction(ThreadAction, async (args, { host }) => {
     const from = conversationOf(args)

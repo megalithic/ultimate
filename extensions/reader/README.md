@@ -18,7 +18,7 @@ the comments and whose types they share.
   anything else shows as text.
 - **From a card**: the `file:line` chips of a review sent from the reader show the relative path and reopen the
   absolute file named in the review's spec at that line (`blocks.ts` `chipTarget`).
-- **⌘K "Read markdown file…"**: the checkout's markdown files, newest first, or a typed path.
+- **⌘K "Read markdown file…"**: markdown files in the checkout or non-git folder, newest first, or a typed path.
 - **Address**: `/?read=<path>[&line=N]`, and the address carries `?read=` while Read is on screen.
   `events.emit('reader:open', { path, line? })` does the same from code (`openReader` in `link.solid.tsx`). The file
   shown belongs to the tab: opening a file in another tab never moves this one. The last file opened is shared only
