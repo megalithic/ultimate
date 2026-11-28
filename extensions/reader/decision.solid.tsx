@@ -32,7 +32,10 @@ export function DecisionCard(props: {
   return (
     <section class="my-3 rounded-lg border border-border/70 bg-background/40 p-3">
       <h3 class="mbs-0 mbe-2 text-sm font-medium">
-        {props.decision.number}. {props.decision.topic}
+        <Markdown
+          class="[&_p]:m-0 [&_p]:inline"
+          text={`${props.decision.number}\\. ${props.decision.topic}`}
+        />
       </h3>
       <div class="grid gap-1.5">
         <For each={props.decision.options}>
@@ -54,7 +57,12 @@ export function DecisionCard(props: {
               variant={null}
             >
               <span class="font-mono text-muted-foreground">({option.key})</span>
-              <span class="min-w-0 flex-1">{option.text}</span>
+              <span class="min-w-0 flex-1">
+                <Markdown class="[&_p]:m-0 [&_p]:inline" text={option.text} />
+                <Show when={option.why}>
+                  <span class="block text-xs text-muted-foreground">{option.why}</span>
+                </Show>
+              </span>
               <Show when={option.recommended}>
                 <span class="rounded-full border border-brand/30 bg-brand/10 px-1.5 py-px font-mono text-[10px] text-brand">
                   recommended

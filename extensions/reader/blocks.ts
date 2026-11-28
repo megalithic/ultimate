@@ -265,35 +265,61 @@ export function imageRefs(source: string) {
   return [...new Set(images)]
 }
 
-export type DecisionOption = { key: string; text: string; recommended: boolean }
+export type DecisionOption = { key: string; text: string; recommended: boolean; why?: string }
 export type Decision = { number: number; topic: string; line: number; options: DecisionOption[] }
+
+const RECOMMENDED = /\s*([*_])\(recommended(?::\s*([^)]*))?\)\1/i
+
+function choice(key: string, raw: string): DecisionOption {
+  const found = RECOMMENDED.exec(raw)
+  const text = raw.replace(RECOMMENDED, '').trim()
+  return {
+    key,
+    text,
+    recommended: found !== null,
+    ...(found?.[2]?.trim() ? { why: found[2].trim() } : {}),
+  }
+}
+
+function optionsOf(rest: string): DecisionOption[] {
+  const body = rest.trim().replace(/\.$/, '')
+  const yesNo =
+    /^yes(\s*[*_]\(recommended[^)]*\)[*_])?\s+or\s+no(\s*[*_]\(recommended[^)]*\)[*_])?$/i.exec(
+      body,
+    )
+  if (yesNo) return [choice('a', `yes${yesNo[1] ?? ''}`), choice('b', `no${yesNo[2] ?? ''}`)]
+  if (!/^\(a\)\s/.test(body)) return []
+  const parts = body.split(/;\s*(?=\([a-z]\)\s)/)
+  const options = parts.map((part) => /^\(([a-z])\)\s+(.+)$/s.exec(part.trim()))
+  return options.every((match) => match !== null)
+    ? options.map((match) => choice(match[1], match[2]))
+    : []
+}
 
 export function decisionsOf(source: string, start = 1): Decision[] {
   const lines = source.split('\n')
-  const found: Decision[] = []
+  const candidates: number[] = []
   for (const node of markdownTree.parse(source).children) {
+    const at = node.position
+    if (!at) continue
+    if (node.type === 'paragraph')
+      for (let line = at.start.line; line <= at.end.line; line++) candidates.push(line)
     if (node.type !== 'list' || !node.ordered) continue
     for (const item of node.children) {
-      const at = item.position
-      if (!at || at.start.line !== at.end.line) continue
-      const match = /^\s*(\d+)\. \*\*(.+?):\*\*\s+(.+)$/.exec(lines[at.start.line - 1])
-      if (!match) continue
-      const options: DecisionOption[] = []
-      for (const part of match[3].replace(/\.$/, '').split(/;\s*/)) {
-        const option = /^\(([a-z])\)\s+(.+)$/.exec(part.trim())
-        if (!option) break
-        const recommended = /(?:\*\(recommended\)\*|_\(recommended\)_)$/i.test(option[2])
-        const text = option[2].replace(/\s*(?:\*\(recommended\)\*|_\(recommended\)_)$/i, '').trim()
-        options.push({ key: option[1], text, recommended })
-      }
-      if (options.length < 2 || options.length !== match[3].split(';').length) continue
-      found.push({
-        number: Number(match[1]),
-        topic: match[2],
-        line: start + at.start.line - 1,
-        options,
-      })
+      const span = item.position
+      if (span && span.start.line === span.end.line) candidates.push(span.start.line)
     }
+  }
+  const found: Decision[] = []
+  for (const at of candidates) {
+    const line = lines[at - 1]
+    const match =
+      /^\s*(\d+)\. \*\*(.+?):\*\*\s+(.+)$/.exec(line) ??
+      /^\s*(\d+)\. ([^*].*?):\s+((?:\(a\)\s|yes\b).+)$/i.exec(line)
+    if (!match) continue
+    const options = optionsOf(match[3])
+    if (options.length < 2) continue
+    found.push({ number: Number(match[1]), topic: match[2], line: start + at - 1, options })
   }
   return found
 }

@@ -37,6 +37,52 @@ it('parses only list decisions outside fences and labels recommendations', () =>
   ])
 })
 
+it('reads plain-topic decisions, reasons on recommendations and yes-or-no choices', () => {
+  const source = [
+    '1. A duplicate account: (a) merge it *(recommended: keeps one history)*; (b) flag it; (c) leave as is.',
+    '2. Rename `/old` to `/new`: yes or no.',
+    '3. Archive stale drafts: yes *(recommended)* or no.',
+    '4. Who owns stuck jobs, and what users see meanwhile.',
+    '5. A fact: (A fact to check, not a decision.)',
+    '',
+    '**Group**',
+    '6. Confirm by link: (a) yes *(recommended)*; (b) a code is enough.',
+  ].join('\n')
+  expect(decisionsOf(source).map((each) => ({ topic: each.topic, options: each.options }))).toEqual(
+    [
+      {
+        topic: 'A duplicate account',
+        options: [
+          { key: 'a', text: 'merge it', recommended: true, why: 'keeps one history' },
+          { key: 'b', text: 'flag it', recommended: false },
+          { key: 'c', text: 'leave as is', recommended: false },
+        ],
+      },
+      {
+        topic: 'Rename `/old` to `/new`',
+        options: [
+          { key: 'a', text: 'yes', recommended: false },
+          { key: 'b', text: 'no', recommended: false },
+        ],
+      },
+      {
+        topic: 'Archive stale drafts',
+        options: [
+          { key: 'a', text: 'yes', recommended: true },
+          { key: 'b', text: 'no', recommended: false },
+        ],
+      },
+      {
+        topic: 'Confirm by link',
+        options: [
+          { key: 'a', text: 'yes', recommended: true },
+          { key: 'b', text: 'a code is enough', recommended: false },
+        ],
+      },
+    ],
+  )
+})
+
 it('shows section navigation only for four headings and ignores fenced headings', () => {
   const three = '# Title\n\n## One\n\n```md\n## Not a section\n```\n\n## Two\n\n## **Three**\n'
   expect(sectionsOf(three)).toEqual([])

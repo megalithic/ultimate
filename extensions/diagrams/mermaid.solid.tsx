@@ -20,6 +20,20 @@ function headingLabel(frame: Element) {
   return 'Diagram'
 }
 
+const THEME = {
+  '--pele-bg': 'var(--background)',
+  '--pele-fg': 'var(--foreground)',
+  '--pele-muted': 'var(--muted-foreground)',
+  '--pele-line': 'var(--muted-foreground)',
+  '--pele-surface': 'var(--card)',
+  '--pele-surface-alt': 'var(--muted)',
+  '--pele-border': 'var(--border)',
+  '--pele-accent': 'var(--brand)',
+  '--pele-font': 'var(--font-sans)',
+  '--pele-font-mono': 'var(--font-mono)',
+  '--pele-radius': 'var(--radius-md)',
+}
+
 async function chart(code: string, width: number) {
   const { renderAsync } = await import('pele/lazy')
   const layout = async (maxWidth: number) => {
@@ -86,7 +100,7 @@ export const Mermaid: CodeBlockRenderer = (props) => {
     },
   )
   return (
-    <div ref={frame} class="w-full min-w-0 overflow-x-auto">
+    <div ref={frame} class="w-full min-w-0 overflow-x-auto" style={THEME}>
       <div ref={drawing} hidden={!ready()} />
       <Show when={!ready()}>
         <Show when={!props.incomplete && art()} fallback={props.core}>

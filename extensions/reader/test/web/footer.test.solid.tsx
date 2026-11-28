@@ -12,7 +12,9 @@ vi.mock('@/sdk/solid', async (original) => ({
     { id: 2, title: 'Shown', inputAt: 2 },
     { id: 3, title: 'Recent', inputAt: 3 },
     { id: 4, title: 'Recent', inputAt: 1 },
+    { id: 42, title: 'Ultimate', inputAt: 0 },
   ],
+  useDocOf: () => () => ({ ultimate: 42 }),
 }))
 
 const agent = createAgent()
@@ -46,7 +48,7 @@ it('offers distinct targets and sends to the chosen conversation, not the file t
     .click()
   await settle()
   await expectDistinctAgentNames(agent)
-  expect(view.textContent).toContain('@ultimate')
+  expect(view.textContent).toContain('@ultimate · #42')
   const item = [...view.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) =>
     node.textContent?.includes('#3 Recent'),
   )!

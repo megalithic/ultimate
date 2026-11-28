@@ -16,7 +16,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.solid.tsx'
-import { cn, ROOT, showSurface, switchConversation, useConversations } from '@/sdk/solid'
+import { cn, ROOT, showSurface, switchConversation, useConversations, useDocOf } from '@/sdk/solid'
+import { StandingDoc } from '../subagents/refs.ts'
 import { limits, sendProblem } from './comments.ts'
 import type { Drafts } from './comments.ts'
 
@@ -34,28 +35,29 @@ export function Footer(props: {
   onSend: (target?: ConversationId) => Promise<void>
 }) {
   const conversations = useConversations()
+  const standing = useDocOf(() => ROOT, StandingDoc)
   const targets = createMemo(() => {
     const all = conversations()
+    const ultimate = standing()?.ultimate
     const ids = [
       ...new Set([
         props.shown,
-        ROOT,
+        ultimate,
         ...all
           .toSorted((a, b) => (b.inputAt ?? 0) - (a.inputAt ?? 0) || b.id - a.id)
-          .filter((item) => item.id !== props.shown && item.id !== ROOT)
-          .slice(0, 5)
+          .filter((item) => item.id !== ROOT)
           .map((item) => item.id),
       ]),
     ]
-    return ids
       .filter((id): id is ConversationId => id !== undefined)
-      .map((id) => ({
+      .slice(0, 7)
+    return ids.map((id) => {
+      const title = all.find((item) => item.id === id)?.title
+      return {
         id,
-        label:
-          id === ROOT
-            ? `@ultimate · #${id}`
-            : `#${id}${all.find((item) => item.id === id)?.title ? ` ${all.find((item) => item.id === id)!.title}` : ''}`,
-      }))
+        label: id === ultimate ? `@ultimate · #${id}` : `#${id}${title ? ` ${title}` : ''}`,
+      }
+    })
   })
   const [noting, setNoting] = createSignal(false)
   const count = () => props.drafts.comments.length
