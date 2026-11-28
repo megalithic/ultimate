@@ -17,7 +17,15 @@ import {
   readResolved,
   resolveMarkdown,
 } from './paths.ts'
-import { FilesAction, ImageAction, ReadAction, ThreadAction, ThreadsDoc } from './refs.ts'
+import { readFolder } from './folder.ts'
+import {
+  FilesAction,
+  FolderAction,
+  ImageAction,
+  ReadAction,
+  ThreadAction,
+  ThreadsDoc,
+} from './refs.ts'
 import type { Thread } from './refs.ts'
 import { threadFor } from './threads.ts'
 import type { ThreadDeps } from './threads.ts'
@@ -72,9 +80,15 @@ const threadDeps = (host: ExtensionHost): ThreadDeps => ({
     }, context),
 })
 
-export const userActions = ['read', 'image', 'files', 'thread']
+export const userActions = ['read', 'image', 'files', 'thread', 'folder']
 
 export const actions = {
+  folder: implementAction(FolderAction, async (args, { host }) =>
+    readFolder(
+      { path: fieldOf(args, 'path'), dir: fieldOf(args, 'dir') },
+      await rootsOf(host, conversationOf(args)),
+    ),
+  ),
   image: implementAction(ImageAction, async (args, { host }) =>
     readImage(fieldOf(args, 'path'), await rootsOf(host, conversationOf(args))),
   ),

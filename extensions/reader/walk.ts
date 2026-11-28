@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { ignoring, isAccessDenied, isMissing, isPermissionDenied } from '../../lib/errors.ts'
 import { MARKDOWN } from './paths.ts'
 
-const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'deps', '_build'])
+export const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'deps', '_build'])
 const LIMITS = { results: 2000, dirs: 5000, entries: 50_000, depth: 8 }
 
 export async function walkMarkdown(
@@ -19,9 +19,9 @@ export async function walkMarkdown(
   for (let index = 0; index < queue.length; index++) {
     signal?.throwIfAborted()
     const dir = queue[index]
-    const children = await readdir(join(root, dir.path), { withFileTypes: true }).catch(
-      ignoring(isMissing, isAccessDenied, isPermissionDenied),
-    )
+    const children = await readdir(join(root, dir.path), {
+      withFileTypes: true,
+    }).catch(ignoring(isMissing, isAccessDenied, isPermissionDenied))
     signal?.throwIfAborted()
     for (const entry of children ?? []) {
       signal?.throwIfAborted()

@@ -1,0 +1,54 @@
+import { readdir, stat } from 'node:fs/promises'
+import { dirname, join, relative, resolve } from 'node:path'
+import { inside, MARKDOWN, real, resolveMarkdown } from './paths.ts'
+import type { ReaderFolder } from './refs.ts'
+import { SKIP } from './walk.ts'
+
+async function directory(input: unknown, roots: readonly string[]) {
+  if (typeof input !== 'string' || input.includes('\0') || input.startsWith('~'))
+    throw new Error('Name a project folder')
+  for (const path of roots) {
+    const root = await real(path)
+    if (!root) continue
+    const candidate = resolve(root, input)
+    const target = await real(candidate)
+    if (!target || target !== candidate || (target !== root && !inside(root, target))) continue
+    if (!(await stat(target)).isDirectory()) continue
+    return { root, absolute: target }
+  }
+  throw new Error('Folder is outside the project, symlinked or missing')
+}
+
+export async function readFolder(
+  args: { path?: unknown; dir?: unknown },
+  roots: readonly string[],
+): Promise<ReaderFolder> {
+  const location =
+    args.dir !== undefined
+      ? await directory(args.dir, roots)
+      : await resolveMarkdown(args.path, roots).then((file) => ({
+          root: file.root,
+          absolute: dirname(file.absolute),
+        }))
+  const { root, absolute } = location
+  const entries = await readdir(absolute, { withFileTypes: true })
+  const files: ReaderFolder['files'] = []
+  const folders: ReaderFolder['folders'] = []
+  for (const entry of entries.slice(0, 500)) {
+    if (entry.name.startsWith('.') || SKIP.has(entry.name) || entry.isSymbolicLink()) continue
+    const item = {
+      name: entry.name,
+      path: relative(root, join(absolute, entry.name)),
+    }
+    if (entry.isDirectory()) folders.push(item)
+    else if (entry.isFile() && MARKDOWN.test(entry.name)) files.push(item)
+  }
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+  return {
+    root,
+    folder: relative(root, absolute),
+    files: files.toSorted(byName),
+    folders: folders.toSorted(byName),
+    truncated: entries.length > 500,
+  }
+}

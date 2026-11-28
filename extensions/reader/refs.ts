@@ -6,10 +6,35 @@ import { actionRef, docRef } from '../../shared/extension-api.ts'
 export type Thread = { id: ConversationId; from: ConversationId; path: string }
 
 /** A markdown file as read: shown relative to its root, known by its real absolute path; `mtime` in ms. */
-export type ReadFile = { path: string; absolute: string; root: string; text: string; mtime: number }
+export type ReadFile = {
+  path: string
+  absolute: string
+  root: string
+  text: string
+  mtime: number
+}
 
 /** The checkout's markdown files, newest first; `truncated` when there were more than the list holds. */
-export type ReaderFiles = { files: { path: string; mtime: number }[]; truncated: boolean }
+export type ReaderFiles = {
+  files: { path: string; mtime: number }[]
+  truncated: boolean
+}
+
+export type ReaderFolder = {
+  root: string
+  folder: string
+  files: { name: string; path: string }[]
+  folders: { name: string; path: string }[]
+  truncated: boolean
+}
+
+/** User only: a markdown `path` lists its parent; `dir` lists a real project folder, with markdown files, subfolders and truncation. */
+export const FolderAction = actionRef<
+  ({ path: string; dir?: never } | { dir: string; path?: never }) & {
+    conversation?: ConversationId
+  },
+  ReaderFolder
+>('reader', 'folder')
 
 /** On the root conversation: each file's thread, by the file's real absolute path. */
 export const ThreadsDoc = docRef<{ threads: Record<string, Thread> }>('reader.threads')

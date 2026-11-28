@@ -32,12 +32,12 @@ export type Resolved = {
 
 export type Workspace = { state?: string; path?: string }
 
-const inside = (root: string, target: string) => {
+export const inside = (root: string, target: string) => {
   const rel = relative(root, target)
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
-const real = (path: string) => realpath(path).catch(ignoring(isMissing))
+export const real = (path: string) => realpath(path).catch(ignoring(isMissing))
 
 const tooLarge = (path: string, maxBytes: number) =>
   new Error(`${path} is larger than ${maxBytes / 1024 / 1024} MB`)

@@ -15,6 +15,7 @@ import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { blockSplitterKeepingFinishedBlocks } from '@/components/markdown/parse.ts'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { Textarea } from '@/components/ui/input.solid.tsx'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog.solid.tsx'
 import { Skeleton } from '@/components/ui/skeleton.solid.tsx'
 import {
   api,
@@ -72,6 +73,7 @@ import {
 } from './comments.ts'
 import type { Change, Draft, Drafts, Writing } from './comments.ts'
 import { notifyDrafts, tabId, useDrafts } from './drafts.solid.tsx'
+import { FolderSidebar } from './folder.solid.tsx'
 import { ImageConversation } from './image.solid.tsx'
 import { InReadFile, reachedLine, useLineTarget, usePath } from './link.solid.tsx'
 import { pickerDialog } from './picker.solid.tsx'
@@ -142,6 +144,7 @@ function Frame(props: {
   header?: JSX.Element
   body: JSX.Element
   footer?: JSX.Element
+  sidebar?: JSX.Element
 }) {
   return (
     <>
@@ -153,6 +156,7 @@ function Frame(props: {
         {props.header}
       </Header>
       <div class="flex min-h-0 flex-1">
+        {props.sidebar}
         <div class="flex min-w-0 flex-1 flex-col">
           <div class="min-h-0 flex-1 overflow-y-auto" data-reader-scroll="">
             <div class="mx-auto w-full max-w-[72rem] px-5 pt-8 pb-24 sm:px-10">{props.body}</div>
@@ -319,9 +323,36 @@ function Opened(props: ReaderProps & { phone: boolean }) {
     }
   }
 
+  const [folderOpen, setFolderOpen] = createSignal(false)
+  const sidebar = () => (
+    <Show when={data()}>
+      {(current) => (
+        <FolderSidebar
+          file={current()}
+          conversation={props.origin}
+          onOpen={() => setFolderOpen(false)}
+        />
+      )}
+    </Show>
+  )
   const docked = () => props.thread?.id ?? props.shown
   return (
     <Frame
+      sidebar={
+        <Show
+          when={!props.phone}
+          fallback={
+            <Dialog open={folderOpen()} onOpenChange={setFolderOpen}>
+              <DialogContent class="top-0 left-0 h-dvh content-start w-[min(20rem,90vw)] translate-x-0 translate-y-0 overflow-y-auto rounded-none">
+                <DialogTitle>Folder</DialogTitle>
+                {sidebar()}
+              </DialogContent>
+            </Dialog>
+          }
+        >
+          <aside class="w-52 shrink-0 overflow-y-auto border-e border-border/60">{sidebar()}</aside>
+        </Show>
+      }
       body={
         <Show
           when={data()}
@@ -390,6 +421,17 @@ function Opened(props: ReaderProps & { phone: boolean }) {
             )}
           </Show>
           <span class="ml-auto" />
+          <Show when={props.phone && data()}>
+            <Button
+              aria-label="Open reader folder"
+              size="xs"
+              variant="ghost"
+              onClick={() => setFolderOpen(true)}
+            >
+              <FolderOpenIcon />
+              Folder
+            </Button>
+          </Show>
           <PickButton label="Open…" variant="ghost" />
           <Show when={props.phone && docked()}>
             {(id) => (
@@ -437,7 +479,10 @@ function selectionAround(range: Range, first: HTMLElement, last: HTMLElement) {
     }
     return part.toString()
   }
-  return { before: textBeside(first, 'before'), after: textBeside(last, 'after') }
+  return {
+    before: textBeside(first, 'before'),
+    after: textBeside(last, 'after'),
+  }
 }
 
 function pickOf(root: HTMLElement | undefined): Pick | undefined {
@@ -472,7 +517,10 @@ function pickOf(root: HTMLElement | undefined): Pick | undefined {
     last: Number(last.dataset.readerBlock),
     text,
     around: selectionAround(range, first, last),
-    ...(roomInMargin && { top: firstLine.top - box.top, left: right - box.left + 16 }),
+    ...(roomInMargin && {
+      top: firstLine.top - box.top,
+      left: right - box.left + 16,
+    }),
   }
 }
 
@@ -531,7 +579,9 @@ function Document(props: {
       box?.scrollIntoView({ block: 'center' })
       box?.animate?.(
         [
-          { backgroundColor: 'color-mix(in oklab, var(--brand) 14%, transparent)' },
+          {
+            backgroundColor: 'color-mix(in oklab, var(--brand) 14%, transparent)',
+          },
           { backgroundColor: 'transparent' },
         ],
         { duration: 1500, easing: 'ease-out' },
