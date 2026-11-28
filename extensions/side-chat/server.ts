@@ -5,6 +5,7 @@ import {
 import { parseConversationId, offsetEntryId } from '../../lib/ids.ts'
 import type { ConversationId, Cursor, TaskId, Tx } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
+import type { Context } from '@earendil-works/chord/context'
 import {
   defineDoc,
   AgentDoc,
@@ -60,6 +61,7 @@ import type {
   SideChatSummary,
 } from './refs.ts'
 import { SideChatSummaryEntry } from './entries.ts'
+import { SideChatApi } from './api.ts'
 
 export const Side = defineDoc<Partial<SideChat>>({
   kind: SideChatDoc.kind,
@@ -460,6 +462,41 @@ async function openOnItem(host: ExtensionHost, item: InboxItemRef, text: string)
   return { id }
 }
 
+async function openOnUltimate(
+  host: ExtensionHost,
+  main: ConversationId,
+  text: string,
+  title: string | undefined,
+  ctx: Context,
+) {
+  await host.harness().commit(async (tx) => {
+    if ((await tx.doc(Side, main)).of !== undefined)
+      throw new Error('A side chat cannot open another side chat')
+    if ((await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate !== main)
+      throw new Error('Only @ultimate can open a side chat')
+  }, ctx)
+  const answer = await lastSettledInputAnswer(host, main, ctx)
+  const id = await host.harness().commit(async (tx) => {
+    const at = await answerIncludingClosingToolResults(tx, main, answer)
+    const fork = await tx.forkConversation(main, at, { ownership: { kind: 'ownerless' } })
+    Object.assign(await tx.doc(Side, fork.id), { of: main, at, effects: false })
+    Object.assign(await tx.doc(host.metadata, fork.id), {
+      title: title?.trim().slice(0, 200) || 'Side chat',
+      label: 'side-chat',
+    })
+    await host.need(ConversationsApi).setAutomaticSummaries(tx, fork.id, false)
+    ;(await tx.doc(Index, main)).sides.push({ id: fork.id, at, openedAt: Date.now() })
+    await host.need(ConversationsApi).submitAfter(tx, fork.id, {
+      type: 'input',
+      content: text,
+      requestId: `sidechat:open:${fork.id}`,
+    })
+    return fork.id
+  }, ctx)
+  host.harness().resume()
+  return { id }
+}
+
 async function questionCallEntry(tx: Tx, asker: ConversationId, call: string) {
   const scriptParentCallId = call.split('/')[0]
   let cursor: Cursor | undefined
@@ -639,33 +676,7 @@ export const actions = {
     if (typeof text !== 'string' || !text.trim()) throw new Error('Expected nonempty text')
     if ('item' in input) return openOnItem(host, inboxItem(input.item), text)
     if (conversationId === undefined) throw new Error('Open a side chat from @ultimate')
-    const main = conversationId
-    await host.harness().commit(async (tx) => {
-      if ((await tx.doc(Side, main)).of !== undefined)
-        throw new Error('A side chat cannot open another side chat')
-      if ((await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate !== main)
-        throw new Error('Only @ultimate can open a side chat')
-    }, context)
-    const answer = await lastSettledInputAnswer(host, main, context)
-    const id = await host.harness().commit(async (tx) => {
-      const at = await answerIncludingClosingToolResults(tx, main, answer)
-      const fork = await tx.forkConversation(main, at, { ownership: { kind: 'ownerless' } })
-      Object.assign(await tx.doc(Side, fork.id), { of: main, at, effects: false })
-      Object.assign(await tx.doc(host.metadata, fork.id), {
-        title: 'Side chat',
-        label: 'side-chat',
-      })
-      await host.need(ConversationsApi).setAutomaticSummaries(tx, fork.id, false)
-      ;(await tx.doc(Index, main)).sides.push({ id: fork.id, at, openedAt: Date.now() })
-      await host.need(ConversationsApi).submitAfter(tx, fork.id, {
-        type: 'input',
-        content: text,
-        requestId: `sidechat:open:${fork.id}`,
-      })
-      return fork.id
-    }, context)
-    host.harness().resume()
-    return { id }
+    return openOnUltimate(host, conversationId, text, undefined, context)
   }),
   discard: implementAction(DiscardAction, (args, { host }) => end(host, sideId(args), 'discarded')),
   inject: implementAction(InjectAction, (args, { host, device }) => {
@@ -738,8 +749,16 @@ export function sideReminder(side: ConversationId, main: number, at: Date) {
   ].join('\n')
 }
 
-export default (host: ExtensionHost) =>
-  defineExtension({
+export default (host: ExtensionHost) => {
+  host.implement(SideChatApi, {
+    async open(text, { title }, ctx) {
+      if (typeof text !== 'string' || !text.trim()) throw new Error('Expected nonempty text')
+      const main = (await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, ctx))?.ultimate
+      if (main === undefined) throw new Error('No standing @ultimate to open a side chat on')
+      return openOnUltimate(host, main, text, title, ctx)
+    },
+  })
+  return defineExtension({
     name: 'side-chat',
     tasks: [endTask(host)],
     tools: [draftAnswersTool(host)],
@@ -801,3 +820,4 @@ export default (host: ExtensionHost) =>
       }),
     ],
   })
+}

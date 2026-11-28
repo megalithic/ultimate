@@ -1,5 +1,5 @@
-import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { awaitWithContext } from '@earendil-works/chord/context'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
@@ -35,6 +35,18 @@ beforeAll(async () => {
   await writeFile(
     join(ultimateRoot, '.ultimate/settings.json'),
     JSON.stringify({ summaryModel: 'unavailable/test' }),
+  )
+  // Another extension opening a side chat through the service, as a server facet would.
+  await mkdir(join(ultimateRoot, 'extensions/side-chat-probe'), { recursive: true })
+  await writeFile(
+    join(ultimateRoot, 'extensions/side-chat-probe/server.ts'),
+    `import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { SideChatApi } from ${JSON.stringify(resolve('extensions/side-chat/api.ts'))}
+export const actions = {
+  open: ({ text, title }, { host }) => host.need(SideChatApi).open(text, { title }, BACKGROUND_CONTEXT),
+}
+export default { name: 'side-chat-probe' }
+`,
   )
 })
 // Each test's servers close when it ends: closing every test's servers at once overruns the hook timeout under load.
@@ -241,6 +253,24 @@ describe('side chats', () => {
     expect(second).not.toBe(side)
     f.hold.resolve()
     await running.wait(context)
+  })
+
+  it('opens a titled side chat on standing @ultimate for another extension through SideChatApi', async () => {
+    const f = await fixture()
+    const opened = await post(f.server, '/api/extensions/side-chat-probe/actions/open', {
+      args: { text: 'FROM SERVICE', title: 'Shade tell' },
+    })
+    expect([opened.status, opened.data.error]).toEqual([200, undefined])
+    const side = opened.data.result.id as ConversationId
+    await (await f.server.harness.conversation(side, context))!.waitForIdle(context)
+    expect((await f.server.harness.snapshot(Side, side, context))?.of).toBe(f.main)
+    expect(
+      (await f.server.harness.snapshot(Index, f.main, context))!.sides.map((s) => s.id),
+    ).toEqual([side])
+    expect(f.requests.at(-1)!.text).toBe('FROM SERVICE')
+    await until(() =>
+      f.server.api.conversations().some((c) => c.id === side && c.title === 'Shade tell'),
+    )
   })
 
   it('schedules no automatic summary task for a side chat, so its title stays Side chat', async () => {
