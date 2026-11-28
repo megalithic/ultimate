@@ -16,10 +16,11 @@ export function DecisionCard(props: {
 }) {
   const id = () => `decision-${props.decision.line}`
   const mine = () =>
-    props.drafts.comments.filter(
-      (draft) =>
-        draft.id.startsWith('decision-') && place(draft, props.lines).start === props.decision.line,
-    )
+    props.drafts.comments.filter((draft) => {
+      if (!draft.id.startsWith('decision-') || draft.anchor !== props.source) return false
+      const at = place(draft, props.lines)
+      return !at.changed && at.start === props.decision.line
+    })
   const selected = () => mine().find((draft) => draft.id === id())?.text ?? mine()[0]?.text
   const [refused, setRefused] = createSignal(false)
   const dropping =

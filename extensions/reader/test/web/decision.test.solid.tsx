@@ -88,6 +88,27 @@ it('keeps the picks of two identical decision lines apart', () => {
   expect(texts()).toEqual(['Decision 1: (a) Local'])
 })
 
+it('never claims the pick of a decision that was deleted from the file', () => {
+  localStorage.clear()
+  const prefix = 'decision-gone:'
+  localStorage.setItem(
+    `${prefix}decision-3`,
+    JSON.stringify({
+      id: 'decision-3',
+      start: 3,
+      end: 3,
+      excerpt: '2. **Mode:** (a) Fast; (b) Slow.',
+      anchor: '2. **Mode:** (a) Fast; (b) Slow.',
+      text: 'Decision 2: (b) Slow',
+    }),
+  )
+  const { view, press, texts } = mount('1. **Store:** (a) Local; (b) Remote.', prefix)
+  expect(view.querySelector('[aria-current="true"]')).toBeNull()
+  press('Decision 1 line 1: (a) Local')
+  press('Clear decision 1 line 1')
+  expect(texts()).toEqual(['Decision 2: (b) Slow'])
+})
+
 it('keeps the saved pick when the browser refuses the new one', () => {
   const items = new Map<string, string>()
   let full = false
