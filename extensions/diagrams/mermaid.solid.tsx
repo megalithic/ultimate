@@ -48,7 +48,13 @@ async function chart(code: string, width: number) {
   svg.setAttribute('height', String(result.height))
   svg.style.width = '100%'
   svg.style.maxWidth = `${result.width}px`
-  svg.style.minWidth = `${Math.ceil((result.width * MIN_LABEL) / FONT)}px`
+  const smallest = Math.min(
+    FONT,
+    ...[...svg.querySelectorAll('[font-size]')]
+      .map((node) => Number.parseFloat(node.getAttribute('font-size') ?? ''))
+      .filter((size) => size > 0),
+  )
+  svg.style.minWidth = `${Math.ceil((result.width * MIN_LABEL) / smallest)}px`
   svg.style.height = 'auto'
   return svg
 }

@@ -45,3 +45,42 @@ it('leaves decisions untouched until picked, replaces a pick and clears it', asy
   flush()
   expect(readDrafts(localStorage, prefix).comments).toEqual([])
 })
+
+it('replaces a pick made before the decision moved down a line', () => {
+  localStorage.clear()
+  const line = '1. **Store:** (a) Local; (b) Remote.'
+  const prefix = 'decision-moved:'
+  localStorage.setItem(
+    `${prefix}decision-1`,
+    JSON.stringify({
+      id: 'decision-1',
+      start: 1,
+      end: 1,
+      excerpt: line,
+      anchor: line,
+      text: 'Decision 1: (a) Local',
+    }),
+  )
+  const [drafts, setDrafts] = createSignal(readDrafts(localStorage, prefix))
+  const update = (change: Change) => {
+    const ok = change(localStorage, prefix)
+    setDrafts(readDrafts(localStorage, prefix))
+    return ok
+  }
+  const view = renderSolid(() => (
+    <DecisionBlock
+      block={{ source: `Intro\n\n${line}`, start: 1, end: 3 }}
+      drafts={drafts()}
+      update={update}
+    />
+  ))
+  expect(view.querySelector('[aria-current="true"]')?.textContent).toContain('Local')
+  view.querySelector<HTMLButtonElement>('[aria-label="Decision 1 line 3: (b) Remote"]')!.click()
+  flush()
+  expect(readDrafts(localStorage, prefix).comments.map((draft) => draft.text)).toEqual([
+    'Decision 1: (b) Remote',
+  ])
+  view.querySelector<HTMLButtonElement>('[aria-label="Clear decision 1 line 3"]')!.click()
+  flush()
+  expect(readDrafts(localStorage, prefix).comments).toEqual([])
+})

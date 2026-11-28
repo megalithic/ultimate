@@ -14,21 +14,29 @@ export function DecisionCard(props: {
   update: (change: Change) => boolean
 }) {
   const id = () => `decision-${props.decision.line}`
-  const selected = () => props.drafts.comments.find((draft) => draft.id === id())?.text
-  const [refused, setRefused] = createSignal(false)
-  const pick = (option: DecisionOption) =>
-    setRefused(
-      !props.update(
-        putComment({
-          id: id(),
-          start: props.decision.line,
-          end: props.decision.line,
-          excerpt: props.source,
-          anchor: props.source,
-          text: decisionText(props.decision, option),
-        }),
-      ),
+  const mine = () =>
+    props.drafts.comments.filter(
+      (draft) =>
+        draft.id === id() || (draft.id.startsWith('decision-') && draft.anchor === props.source),
     )
+  const selected = () => mine().find((draft) => draft.id === id())?.text ?? mine()[0]?.text
+  const [refused, setRefused] = createSignal(false)
+  const clearing = (): Change => {
+    const staticIds = mine().map((draft) => draft.id)
+    return (storage, prefix) => staticIds.every((each) => dropComment(each)(storage, prefix))
+  }
+  const pick = (option: DecisionOption) => {
+    const clear = clearing()
+    const put = putComment({
+      id: id(),
+      start: props.decision.line,
+      end: props.decision.line,
+      excerpt: props.source,
+      anchor: props.source,
+      text: decisionText(props.decision, option),
+    })
+    setRefused(!props.update((storage, prefix) => clear(storage, prefix) && put(storage, prefix)))
+  }
   return (
     <section class="my-3 rounded-lg border border-border/70 bg-background/40 p-3">
       <h3 class="mbs-0 mbe-2 text-sm font-medium">
@@ -76,7 +84,7 @@ export function DecisionCard(props: {
         <Button
           data-reader-ui=""
           aria-label={`Clear decision ${props.decision.number} line ${props.decision.line}`}
-          onClick={() => setRefused(!props.update(dropComment(id())))}
+          onClick={() => setRefused(!props.update(clearing()))}
           size="xs"
           variant="ghost"
         >
