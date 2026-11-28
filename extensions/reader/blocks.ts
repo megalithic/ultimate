@@ -247,6 +247,42 @@ export function hrefTarget(href: string): Target | undefined {
 
 const markdownTree = unified().use(remarkParse).use(remarkGfm)
 
+export type DecisionOption = { key: string; text: string; recommended: boolean }
+export type Decision = { number: number; topic: string; line: number; options: DecisionOption[] }
+
+export function decisionsOf(source: string, start = 1): Decision[] {
+  const lines = source.split('\n')
+  const found: Decision[] = []
+  for (const node of markdownTree.parse(source).children) {
+    if (node.type !== 'list' || !node.ordered) continue
+    for (const item of node.children) {
+      const at = item.position
+      if (!at || at.start.line !== at.end.line) continue
+      const match = /^\s*(\d+)\. \*\*(.+?):\*\*\s+(.+)$/.exec(lines[at.start.line - 1])
+      if (!match) continue
+      const options: DecisionOption[] = []
+      for (const part of match[3].replace(/\.$/, '').split(/;\s*/)) {
+        const option = /^\(([a-z])\)\s+(.+)$/.exec(part.trim())
+        if (!option) break
+        const recommended = /(?:\*\(recommended\)\*|_\(recommended\)_)$/i.test(option[2])
+        const text = option[2].replace(/\s*(?:\*\(recommended\)\*|_\(recommended\)_)$/i, '').trim()
+        options.push({ key: option[1], text, recommended })
+      }
+      if (options.length < 2 || options.length !== match[3].split(';').length) continue
+      found.push({
+        number: Number(match[1]),
+        topic: match[2],
+        line: start + at.start.line - 1,
+        options,
+      })
+    }
+  }
+  return found
+}
+
+export const decisionText = (decision: Decision, option: DecisionOption) =>
+  `Decision ${decision.number}: (${option.key}) ${option.text}`
+
 function wideBlock(source: string) {
   const nodes = markdownTree.parse(source).children
   if (nodes.length !== 1) return false

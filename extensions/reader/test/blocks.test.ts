@@ -4,6 +4,7 @@ import {
   blockAt,
   blocksOf,
   chipTarget,
+  decisionsOf,
   hrefTarget,
   isReadReview,
   localLinks,
@@ -18,6 +19,23 @@ import {
 
 const split = (markdown: string) => blockSplitterKeepingFinishedBlocks()(markdown)
 const whole = (markdown: string) => [markdown]
+
+it('parses only list decisions outside fences and labels recommendations', () => {
+  const source =
+    '4. **Topic:** (a) One; (b) Two _(recommended)_; (c) Three.\n5. Normal item\n\n```md\n6. **Hidden:** (a) One; (b) Two\n```'
+  expect(decisionsOf(source, 10)).toEqual([
+    {
+      number: 4,
+      topic: 'Topic',
+      line: 10,
+      options: [
+        { key: 'a', text: 'One', recommended: false },
+        { key: 'b', text: 'Two', recommended: true },
+        { key: 'c', text: 'Three', recommended: false },
+      ],
+    },
+  ])
+})
 
 it('shows section navigation only for four headings and ignores fenced headings', () => {
   const three = '# Title\n\n## One\n\n```md\n## Not a section\n```\n\n## Two\n\n## **Three**\n'

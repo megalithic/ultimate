@@ -11,7 +11,6 @@ import {
 } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from 'solid-js'
-import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { blockSplitterKeepingFinishedBlocks } from '@/components/markdown/parse.ts'
 import { Button } from '@/components/ui/button.solid.tsx'
 import {
@@ -79,6 +78,7 @@ import {
 } from './comments.ts'
 import type { Change, Draft, Drafts, Writing } from './comments.ts'
 import { notifyDrafts, tabId, useDrafts } from './drafts.solid.tsx'
+import { DecisionBlock } from './decision.solid.tsx'
 import { FolderSidebar } from './folder.solid.tsx'
 import { ImageConversation } from './image.solid.tsx'
 import { InReadFile, reachedLine, useLineTarget, usePath } from './link.solid.tsx'
@@ -687,6 +687,8 @@ function Document(props: {
           {(block, index) => (
             <ReaderBlock
               block={block()}
+              drafts={props.drafts}
+              update={props.update}
               index={index}
               marked={marked().get(index)}
               provenance={index === titleBlock() ? provenance() : undefined}
@@ -786,6 +788,8 @@ function Document(props: {
 }
 
 function ReaderBlock(props: {
+  drafts: Drafts
+  update: (change: Change) => boolean
   block: Block
   index: number
   marked?: boolean
@@ -819,7 +823,12 @@ function ReaderBlock(props: {
           />
         </Show>
         <div data-reader-content="">
-          <Show when={props.block.frontMatter} fallback={<Markdown text={props.block.source} />}>
+          <Show
+            when={props.block.frontMatter}
+            fallback={
+              <DecisionBlock block={props.block} drafts={props.drafts} update={props.update} />
+            }
+          >
             <FrontMatter source={props.block.source} />
           </Show>
           <Show when={props.provenance}>

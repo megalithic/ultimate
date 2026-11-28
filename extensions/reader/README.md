@@ -93,6 +93,13 @@ cleared, under the key of the file Send started from even if another file is sho
 browser refuses to clear them, the bar reads `Sent to #<id>, but its drafts could not be cleared`. The thread gets it as one `review.comments` input, which this extension renders as a card
 (`card.solid.tsx`) for `read:` specs only; every other review keeps Review's card.
 
+## Decisions
+
+A single-line list item like `1. **Storage:** (a) Local *(recommended)*; (b) Remote.` becomes an answer card.
+Recommendations are labelled, never selected automatically. Picking adds one pending comment on that line;
+picking again replaces it, and Clear removes it. Untouched decisions send nothing. Mixed lists keep their other
+items as Markdown runs between cards. Decision drafts use `decision-<line>` ids (colons are reserved for writing slots).
+
 ## Server (`server.ts`)
 
 User-only actions (`refs.ts`), so codemode cannot call them:
