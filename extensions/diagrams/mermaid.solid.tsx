@@ -20,6 +20,9 @@ function headingLabel(frame: Element) {
   return 'Diagram'
 }
 
+const FONT = 16
+const MIN_LABEL = 12
+
 const THEME = {
   '--pele-bg': 'var(--background)',
   '--pele-fg': 'var(--foreground)',
@@ -36,25 +39,17 @@ const THEME = {
 
 async function chart(code: string, width: number) {
   const { renderAsync } = await import('pele/lazy')
-  const layout = async (maxWidth: number) => {
-    let fontSize = 16
-    let result = await renderAsync(code, { maxWidth, fontSize, images: false, links: false })
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const scale = Math.min(1, width / result.width)
-      if (fontSize * scale >= 12) break
-      fontSize = Math.ceil(12 / scale)
-      result = await renderAsync(code, { maxWidth, fontSize, images: false, links: false })
-    }
-    return result
-  }
+  const layout = (maxWidth: number) =>
+    renderAsync(code, { maxWidth, fontSize: FONT, images: false, links: false })
   const [wide, narrow] = await Promise.all([layout(960), layout(280)])
   const result = width < 480 && narrow.width < wide.width ? narrow : wide
   const svg = sanitizeSvg(result.svg)
   svg.setAttribute('width', String(result.width))
   svg.setAttribute('height', String(result.height))
-  svg.style.width = `${result.width}px`
-  svg.style.minWidth = `${result.width}px`
-  svg.style.maxWidth = 'none'
+  svg.style.width = '100%'
+  svg.style.maxWidth = `${result.width}px`
+  svg.style.minWidth = `${Math.ceil((result.width * MIN_LABEL) / FONT)}px`
+  svg.style.height = 'auto'
   return svg
 }
 

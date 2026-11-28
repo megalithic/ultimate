@@ -33,9 +33,14 @@ export async function exportHtml(column: Element, footer: string, css = '') {
   })
   clone
     .querySelectorAll(
-      '[data-reader-ui], [data-reader-comment], [data-reader-print], script, iframe, object, embed, link, meta, base, form, button, input, textarea, select',
+      '[data-reader-ui], [data-reader-comment], [data-reader-print], script, iframe, object, embed, link, meta, base, form, input, textarea, select',
     )
     .forEach((node) => node.remove())
+  clone.querySelectorAll('button').forEach((button) => {
+    const text = doc.createElement('span')
+    text.append(...button.childNodes)
+    button.replaceWith(text)
+  })
   const provenance = clone.querySelector('[data-reader-provenance]')
   if (provenance) clone.prepend(provenance)
   for (const element of [clone, ...clone.querySelectorAll('*')]) {
@@ -73,7 +78,9 @@ export async function exportHtml(column: Element, footer: string, css = '') {
 export function pageCss(doc: Document) {
   return [...doc.styleSheets]
     .filter((sheet) => !sheet.href || new URL(sheet.href).origin === doc.location.origin)
-    .flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
+    .flatMap((sheet) => [...sheet.cssRules])
+    .filter((rule) => !(rule instanceof CSSFontFaceRule))
+    .map((rule) => rule.cssText)
     .join('\n')
 }
 
