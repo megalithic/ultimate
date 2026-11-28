@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show } from 'solid-js'
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { cn } from '@/sdk/solid'
-import { decisionsOf, decisionText } from './blocks.ts'
+import { decisionsOf, decisionText, place } from './blocks.ts'
 import type { Block, Decision, DecisionOption } from './blocks.ts'
 import { dropComment, putComment } from './comments.ts'
 import type { Change, Drafts } from './comments.ts'
@@ -10,6 +10,7 @@ import type { Change, Drafts } from './comments.ts'
 export function DecisionCard(props: {
   decision: Decision
   source: string
+  lines: readonly string[]
   drafts: Drafts
   update: (change: Change) => boolean
 }) {
@@ -17,16 +18,15 @@ export function DecisionCard(props: {
   const mine = () =>
     props.drafts.comments.filter(
       (draft) =>
-        draft.id === id() || (draft.id.startsWith('decision-') && draft.anchor === props.source),
+        draft.id.startsWith('decision-') && place(draft, props.lines).start === props.decision.line,
     )
   const selected = () => mine().find((draft) => draft.id === id())?.text ?? mine()[0]?.text
   const [refused, setRefused] = createSignal(false)
-  const clearing = (): Change => {
-    const staticIds = mine().map((draft) => draft.id)
-    return (storage, prefix) => staticIds.every((each) => dropComment(each)(storage, prefix))
-  }
+  const dropping =
+    (staticIds: string[]): Change =>
+    (storage, prefix) =>
+      staticIds.map((each) => dropComment(each)(storage, prefix)).every(Boolean)
   const pick = (option: DecisionOption) => {
-    const clear = clearing()
     const put = putComment({
       id: id(),
       start: props.decision.line,
@@ -35,7 +35,12 @@ export function DecisionCard(props: {
       anchor: props.source,
       text: decisionText(props.decision, option),
     })
-    setRefused(!props.update((storage, prefix) => clear(storage, prefix) && put(storage, prefix)))
+    const drop = dropping(
+      mine()
+        .map((draft) => draft.id)
+        .filter((each) => each !== id()),
+    )
+    setRefused(!props.update((storage, prefix) => put(storage, prefix) && drop(storage, prefix)))
   }
   return (
     <section class="my-3 rounded-lg border border-border/70 bg-background/40 p-3">
@@ -84,7 +89,7 @@ export function DecisionCard(props: {
         <Button
           data-reader-ui=""
           aria-label={`Clear decision ${props.decision.number} line ${props.decision.line}`}
-          onClick={() => setRefused(!props.update(clearing()))}
+          onClick={() => setRefused(!props.update(dropping(mine().map((draft) => draft.id))))}
           size="xs"
           variant="ghost"
         >
@@ -102,6 +107,7 @@ export function DecisionCard(props: {
 
 export function DecisionBlock(props: {
   block: Block
+  lines: readonly string[]
   drafts: Drafts
   update: (change: Change) => boolean
 }) {
@@ -126,6 +132,7 @@ export function DecisionBlock(props: {
             <DecisionCard
               decision={decision()}
               source={part.source}
+              lines={props.lines}
               drafts={props.drafts}
               update={props.update}
             />

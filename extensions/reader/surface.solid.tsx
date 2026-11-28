@@ -702,6 +702,7 @@ function Document(props: {
           {(block, index) => (
             <ReaderBlock
               block={block()}
+              lines={lines()}
               drafts={props.drafts}
               update={props.update}
               index={index}
@@ -804,6 +805,7 @@ function Document(props: {
 }
 
 function ReaderBlock(props: {
+  lines: readonly string[]
   drafts: Drafts
   update: (change: Change) => boolean
   block: Block
@@ -842,7 +844,12 @@ function ReaderBlock(props: {
           <Show
             when={props.block.frontMatter}
             fallback={
-              <DecisionBlock block={props.block} drafts={props.drafts} update={props.update} />
+              <DecisionBlock
+                block={props.block}
+                lines={props.lines}
+                drafts={props.drafts}
+                update={props.update}
+              />
             }
           >
             <FrontMatter source={props.block.source} />
