@@ -18,6 +18,22 @@ export function frontMatterOf(source: string) {
   return match?.[0] ?? ''
 }
 
+export function provenanceOf(source: string) {
+  const values = new Map<string, string>()
+  for (const line of frontMatterOf(source).split(/\r?\n/).slice(1, -1)) {
+    const match = /^(source|written|commit|by):[ \t]*(.*)$/.exec(line)
+    if (!match) continue
+    const value = match[2].trim().replace(/^(['"])(.*)\1$/, '$2')
+    if (value) values.set(match[1], value)
+  }
+  return ['source', 'written', 'commit', 'by']
+    .flatMap((key) => {
+      const value = values.get(key)
+      return value ? [key === 'source' ? value : `${key} ${value}`] : []
+    })
+    .join(' · ')
+}
+
 export function blocksOf(source: string, split: (markdown: string) => string[]): Block[] {
   const text = source.replace(/\r\n?/g, '\n')
   const front = frontMatterOf(text)

@@ -14,6 +14,11 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from 'so
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { blockSplitterKeepingFinishedBlocks } from '@/components/markdown/parse.ts'
 import { Button } from '@/components/ui/button.solid.tsx'
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from '@/components/ui/collapsible.solid.tsx'
 import { Textarea } from '@/components/ui/input.solid.tsx'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog.solid.tsx'
 import { Skeleton } from '@/components/ui/skeleton.solid.tsx'
@@ -48,6 +53,7 @@ import {
   folderOf,
   localLinks,
   place,
+  provenanceOf,
   readSpec,
   selectedLines,
 } from './blocks.ts'
@@ -526,9 +532,19 @@ function pickOf(root: HTMLElement | undefined): Pick | undefined {
 
 function FrontMatter(props: { source: string }) {
   return (
-    <pre class="mb-6 overflow-x-auto rounded-md border border-border/60 bg-muted/30 px-3 py-2 font-mono text-[11.5px] leading-[1.6] whitespace-pre-wrap text-muted-foreground">
-      {props.source.split('\n').slice(1, -1).join('\n') || ' '}
-    </pre>
+    <Collapsible defaultOpen={false}>
+      <CollapsibleTrigger
+        aria-label="Toggle raw front matter"
+        class="font-mono text-[11.5px] text-muted-foreground"
+      >
+        Front matter
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <pre class="mb-6 overflow-x-auto rounded-md border border-border/60 bg-muted/30 px-3 py-2 font-mono text-[11.5px] leading-[1.6] whitespace-pre-wrap text-muted-foreground">
+          {props.source.split('\n').slice(1, -1).join('\n') || ' '}
+        </pre>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -545,6 +561,14 @@ function Document(props: {
   const blocks = createMemo(() =>
     blocksOf(localLinks(text(), folderOf(props.file.absolute)), splitBlocks),
   )
+  const provenance = createMemo(() => provenanceOf(text()))
+  const titleBlock = createMemo(() => {
+    const heading = blocks().findIndex(
+      (block) =>
+        !block.frontMatter && /^(?: {0,3}#{1,6}\s|[^\n]+\n[=-]+(?:\n|$))/.test(block.source),
+    )
+    return heading === -1 ? blocks().findIndex((block) => !block.frontMatter) : heading
+  })
   let article: HTMLElement | undefined
   const [pick, setPick] = createSignal<Pick>()
   const stored = createMemo(() => loadWriting(localStorage, props.storeKey, lines(), tabId()))
@@ -665,6 +689,7 @@ function Document(props: {
               block={block()}
               index={index}
               marked={marked().get(index)}
+              provenance={index === titleBlock() ? provenance() : undefined}
               after={
                 <>
                   <For
@@ -760,7 +785,13 @@ function Document(props: {
   )
 }
 
-function ReaderBlock(props: { block: Block; index: number; marked?: boolean; after: JSX.Element }) {
+function ReaderBlock(props: {
+  block: Block
+  index: number
+  marked?: boolean
+  after: JSX.Element
+  provenance?: string
+}) {
   return (
     <div
       class="mt-3 first:mt-0 has-[h1,h2,h3]:mt-6"
@@ -790,6 +821,13 @@ function ReaderBlock(props: { block: Block; index: number; marked?: boolean; aft
         <div data-reader-content="">
           <Show when={props.block.frontMatter} fallback={<Markdown text={props.block.source} />}>
             <FrontMatter source={props.block.source} />
+          </Show>
+          <Show when={props.provenance}>
+            {(line) => (
+              <p class="mbs-2 text-[11.5px] text-muted-foreground" data-reader-provenance="">
+                {line()}
+              </p>
+            )}
           </Show>
         </div>
       </div>

@@ -9,6 +9,7 @@ import {
   localLinks,
   markdownTarget,
   place,
+  provenanceOf,
   readSpec,
   selectedLines,
   sectionsOf,
@@ -27,6 +28,16 @@ it('shows section navigation only for four headings and ignores fenced headings'
     { line: 11, text: 'Three' },
     { line: 13, text: 'Four' },
   ])
+})
+
+it('reads only flat provenance keys and strips matching quotes', () => {
+  expect(
+    provenanceOf(
+      '---\nsource: "Design"\nwritten: 2026-11-20\ncommit: \'abc1234\'\nby: "@ultimate"\ntags: ignored\n---\n# Title',
+    ),
+  ).toBe('Design · written 2026-11-20 · commit abc1234 · by @ultimate')
+  expect(provenanceOf('# Title\nsource: not front matter')).toBe('')
+  expect(provenanceOf('---\ntitle: Other\n---')).toBe('')
 })
 
 const SAMPLE = [

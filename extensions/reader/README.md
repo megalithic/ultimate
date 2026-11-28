@@ -33,7 +33,8 @@ focus, so the agent's edits show while you read. Prose and comment cards keep a 
 
 A quiet folder sidebar lists sibling markdown files and expandable subfolders; the current file is marked.
 On phones, **Folder** opens the same navigation in a sheet. With four or more `##` sections, **On this page**
-links to each section and marks the section in view.
+links to each section and marks the section in view. Flat front matter `source`, `written`, `commit` and `by`
+appear as one muted provenance line under the title; the raw front matter remains available, collapsed.
 
 With text selected in the reading pane, press `c` or, on macOS, ⌃A to comment on it. These shortcuts do nothing
 while typing or while a comment is being written; ⌘A keeps its normal select-all behaviour.
