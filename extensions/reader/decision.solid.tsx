@@ -14,14 +14,13 @@ export function DecisionCard(props: {
   drafts: Drafts
   update: (change: Change) => boolean
 }) {
-  const id = () => `decision-${props.decision.line}`
   const mine = () =>
     props.drafts.comments.filter((draft) => {
       if (!draft.id.startsWith('decision-') || draft.anchor !== props.source) return false
       const at = place(draft, props.lines)
       return !at.changed && at.start === props.decision.line
     })
-  const selected = () => mine().find((draft) => draft.id === id())?.text ?? mine()[0]?.text
+  const selected = () => mine()[0]?.text
   const [refused, setRefused] = createSignal(false)
   const dropping =
     (staticIds: string[]): Change =>
@@ -29,18 +28,14 @@ export function DecisionCard(props: {
       staticIds.map((each) => dropComment(each)(storage, prefix)).every(Boolean)
   const pick = (option: DecisionOption) => {
     const put = putComment({
-      id: id(),
+      id: `decision-${crypto.randomUUID()}`,
       start: props.decision.line,
       end: props.decision.line,
       excerpt: props.source,
       anchor: props.source,
       text: decisionText(props.decision, option),
     })
-    const drop = dropping(
-      mine()
-        .map((draft) => draft.id)
-        .filter((each) => each !== id()),
-    )
+    const drop = dropping(mine().map((draft) => draft.id))
     setRefused(!props.update((storage, prefix) => put(storage, prefix) && drop(storage, prefix)))
   }
   return (

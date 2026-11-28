@@ -118,7 +118,7 @@ Draft clearing is unchanged; the result bar identifies the conversation that rec
 A single-line list item like `1. **Storage:** (a) Local *(recommended)*; (b) Remote.` becomes an answer card.
 Recommendations are labelled, never selected automatically. Picking adds one pending comment on that line;
 picking again replaces it, and Clear removes it. Untouched decisions send nothing. Mixed lists keep their other
-items as Markdown runs between cards. Decision drafts use `decision-<line>` ids (colons are reserved for writing slots).
+items as Markdown runs between cards. Each pick is a draft with its own `decision-<uuid>` id (colons are reserved for writing slots). A decision owns the picks made on exactly its text that still sit at its line, so picking replaces them and Clear removes them. A pick whose decision was reworded or deleted stays an ordinary pending comment. The new pick is saved before the old ones are dropped, so a refused save keeps the old pick.
 
 ## Server (`server.ts`)
 

@@ -109,6 +109,27 @@ it('never claims the pick of a decision that was deleted from the file', () => {
   expect(texts()).toEqual(['Decision 2: (b) Slow'])
 })
 
+it("keeps a reworded decision's old pick as its own comment through a new pick and clear", () => {
+  localStorage.clear()
+  const prefix = 'decision-reworded:'
+  localStorage.setItem(
+    `${prefix}decision-1`,
+    JSON.stringify({
+      id: 'decision-1',
+      start: 1,
+      end: 1,
+      excerpt: '1. **Store:** (a) Disk; (b) Cloud.',
+      anchor: '1. **Store:** (a) Disk; (b) Cloud.',
+      text: 'Decision 1: (a) Disk',
+    }),
+  )
+  const { press, texts } = mount('1. **Store:** (a) Local; (b) Remote.', prefix)
+  press('Decision 1 line 1: (b) Remote')
+  expect(texts().toSorted()).toEqual(['Decision 1: (a) Disk', 'Decision 1: (b) Remote'])
+  press('Clear decision 1 line 1')
+  expect(texts()).toEqual(['Decision 1: (a) Disk'])
+})
+
 it('keeps the saved pick when the browser refuses the new one', () => {
   const items = new Map<string, string>()
   let full = false
