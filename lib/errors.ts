@@ -8,6 +8,8 @@ export const isMissing = (error: unknown) => errnoCode(error) === 'ENOENT'
 
 export const isNoProcess = (error: unknown) => errnoCode(error) === 'ESRCH'
 
+export const isAccessDenied = (error: unknown) => errnoCode(error) === 'EACCES'
+
 export const isPermissionDenied = (error: unknown) => errnoCode(error) === 'EPERM'
 
 export function sqliteCode(error: unknown): number | undefined {

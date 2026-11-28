@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ignoring, isMissing } from '../../lib/errors.ts'
+import { ignoring, isAccessDenied, isMissing, isPermissionDenied } from '../../lib/errors.ts'
 import { MARKDOWN } from './paths.ts'
 
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'deps', '_build'])
@@ -20,7 +20,7 @@ export async function walkMarkdown(
     signal?.throwIfAborted()
     const dir = queue[index]
     const children = await readdir(join(root, dir.path), { withFileTypes: true }).catch(
-      ignoring(isMissing),
+      ignoring(isMissing, isAccessDenied, isPermissionDenied),
     )
     signal?.throwIfAborted()
     for (const entry of children ?? []) {
