@@ -59,12 +59,8 @@ const Grants = defineDoc<{ grants: Grant[] }>({
 export const docs = [Threads, Grants]
 
 async function grantsOf(host: ExtensionHost) {
-  const grants = await host.harness().commit(async (tx) => {
-    const doc = await tx.doc(Grants, ROOT_CONVERSATION_ID)
-    doc.grants = activeGrants(doc.grants)
-    return doc.grants
-  }, context)
-  return { grants, home: homedir() }
+  const doc = await host.harness().snapshot(Grants, ROOT_CONVERSATION_ID, context)
+  return { grants: activeGrants(doc?.grants ?? []), home: homedir() }
 }
 
 const fieldOf = (args: unknown, name: string): unknown =>
