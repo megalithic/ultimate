@@ -1,0 +1,49 @@
+[data-reader-print] {
+  display: none;
+}
+@media print {
+  body:has([data-reader-column])
+    *:not(:has([data-reader-column])):not([data-reader-column]):not([data-reader-column] *) {
+    display: none !important;
+  }
+  body:has([data-reader-column]),
+  body *:has([data-reader-column]) {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    width: auto !important;
+  }
+  [data-reader-column] {
+    color: black;
+    background: white;
+  }
+  [data-reader-column] [data-reader-ui],
+  [data-reader-column] [data-reader-comment],
+  [data-reader-column] button,
+  [data-reader-column] [aria-hidden] {
+    display: none !important;
+  }
+  [data-reader-column] * {
+    max-width: 100% !important;
+    overflow: visible !important;
+  }
+  [data-reader-column] button[data-reader-export-text] {
+    display: flex !important;
+  }
+  [data-reader-column] pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  [data-reader-column] svg,
+  [data-reader-column] img {
+    max-width: 100%;
+    height: auto;
+  }
+  [data-reader-column] [data-reader-print] {
+    display: block;
+    margin-block-start: 2rem;
+    font-size: 10pt;
+  }
+}

@@ -6,6 +6,10 @@ Off by default (`defaultOff` in `shared/extension-api.ts`); turn it on with `"ex
 `~/.ultimate/settings.json` or the project's `.ultimate/settings.json`. It needs Review, whose `send` action delivers
 the comments and whose types they share.
 
+## Export
+
+The header's **Export** menu offers **HTML**, **PDF**, and **Markdown bundle**. HTML downloads the rendered column with loaded images embedded, inline SVG, same-origin stylesheet rules, a restrictive CSP and no scripts or comment controls. PDF opens the browser print dialog with only the reading column. Both include provenance and an exported-from footer with local time. Markdown bundle downloads the original markdown and guarded relative images in a STORE zip (50 MB total); inaccessible, oversized or folder-escaping images are skipped and reported in a toast. No hosted links are created.
+
 ## Opening a file
 
 - **From chat**: an inline code span holding a markdown path (`docs/plan.md`, with `:12`, `:12-14` or `#L12`) and a

@@ -39,6 +39,7 @@ export function DecisionCard(props: {
           {(option) => (
             <Button
               aria-label={`Decision ${props.decision.number} line ${props.decision.line}: (${option.key}) ${option.text}`}
+              data-reader-export-text=""
               aria-current={
                 selected() === decisionText(props.decision, option) ? 'true' : undefined
               }
@@ -65,6 +66,7 @@ export function DecisionCard(props: {
       </div>
       <Show when={selected()}>
         <Button
+          data-reader-ui=""
           aria-label={`Clear decision ${props.decision.number} line ${props.decision.line}`}
           onClick={() => setRefused(!props.update(dropComment(id())))}
           size="xs"

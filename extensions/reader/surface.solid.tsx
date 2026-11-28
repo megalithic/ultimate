@@ -72,6 +72,8 @@ import {
 import type { Change, Draft, Drafts, Writing } from './comments.ts'
 import { notifyDrafts, tabId, useDrafts } from './drafts.solid.tsx'
 import { DecisionBlock } from './decision.solid.tsx'
+import { ExportMenu } from './export.solid.tsx'
+import { exportFooter } from './export.ts'
 import { Footer, SentBar } from './footer.solid.tsx'
 import { FolderSidebar } from './folder.solid.tsx'
 import { ImageConversation } from './image.solid.tsx'
@@ -442,6 +444,9 @@ function Opened(props: ReaderProps & { phone: boolean }) {
               Folder
             </Button>
           </Show>
+          <Show when={data()}>
+            {(current) => <ExportMenu file={current()} conversation={props.origin} />}
+          </Show>
           <PickButton label="Open…" variant="ghost" />
           <Show when={props.phone && docked()}>
             {(id) => (
@@ -573,6 +578,12 @@ function Document(props: {
     )
     return heading === -1 ? blocks().findIndex((block) => !block.frontMatter) : heading
   })
+  const [printFooter, setPrintFooter] = createSignal('')
+  onSettled(() => {
+    const prepare = () => setPrintFooter(exportFooter(props.file.path))
+    window.addEventListener('beforeprint', prepare)
+    return () => window.removeEventListener('beforeprint', prepare)
+  })
   let article: HTMLElement | undefined
   const [pick, setPick] = createSignal<Pick>()
   const stored = createMemo(() => loadWriting(localStorage, props.storeKey, lines(), tabId()))
@@ -686,7 +697,7 @@ function Document(props: {
 
   return (
     <InReadFile value={true}>
-      <article aria-live="off" class="relative" ref={article} role="log">
+      <article aria-live="off" class="relative" data-reader-column="" ref={article} role="log">
         <For each={blocks()} keyed={false}>
           {(block, index) => (
             <ReaderBlock
@@ -786,6 +797,7 @@ function Document(props: {
             </Button>
           )}
         </Show>
+        <footer data-reader-print="">{printFooter()}</footer>
       </article>
     </InReadFile>
   )
@@ -844,7 +856,9 @@ function ReaderBlock(props: {
           </Show>
         </div>
       </div>
-      <div class="mx-auto max-w-[41rem]">{props.after}</div>
+      <div class="mx-auto max-w-[41rem]" data-reader-ui="">
+        {props.after}
+      </div>
     </div>
   )
 }

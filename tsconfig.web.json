@@ -30,6 +30,7 @@
     ".ultimate/extensions/*/refs.ts",
     "extensions/*/entries.ts",
     "extensions/activity/events.ts",
+    "extensions/reader/export.ts",
     "extensions/coding-tools/bash-command.ts",
     "extensions/coding-tools/diff.ts",
     "extensions/automations/form-draft.ts",
