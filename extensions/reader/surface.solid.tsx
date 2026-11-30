@@ -821,10 +821,7 @@ function ReaderBlock(props: {
       data-reader-block={props.index}
       data-start={props.block.start}
     >
-      <div
-        class={cn('group/block relative mx-auto rounded-md', !props.block.wide && 'max-w-[41rem]')}
-        data-reader-box=""
-      >
+      <div class="group/block relative rounded-md" data-reader-box="">
         <span
           aria-hidden="true"
           class="pointer-events-none absolute top-0 right-full mr-2 font-mono text-[10.5px] leading-[1.6] text-muted-foreground/0 tabular-nums transition-colors select-none group-hover/block:text-muted-foreground/50 max-md:hidden"
@@ -863,9 +860,7 @@ function ReaderBlock(props: {
           </Show>
         </div>
       </div>
-      <div class="mx-auto max-w-[41rem]" data-reader-ui="">
-        {props.after}
-      </div>
+      <div data-reader-ui="">{props.after}</div>
     </div>
   )
 }

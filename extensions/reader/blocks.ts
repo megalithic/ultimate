@@ -8,7 +8,6 @@ export type Block = {
   start: number
   end: number
   frontMatter?: true
-  wide?: true
 }
 
 const newlines = (text: string) => text.split('\n').length - 1
@@ -112,7 +111,6 @@ export function blocksOf(source: string, split: (markdown: string) => string[]):
       source: body,
       start: first,
       end: first + newlines(body),
-      ...(wideBlock(body) && { wide: true }),
     })
   }
   return blocks
@@ -375,24 +373,6 @@ export function decisionsOf(source: string, start = 1): Decision[] {
 
 export const decisionText = (decision: Decision, option: DecisionOption) =>
   `Decision ${decision.number}: (${option.key}) ${option.text}`
-
-function wideBlock(source: string) {
-  const nodes = markdownTree.parse(source).children
-  if (nodes.length !== 1) return false
-  const node = nodes[0]
-  return (
-    node.type === 'table' ||
-    (node.type === 'code' && /^ {0,3}(?:`{3,}|~{3,})/.test(source)) ||
-    (node.type === 'paragraph' &&
-      node.children.some((child) => child.type === 'image' || child.type === 'imageReference') &&
-      node.children.every(
-        (child) =>
-          child.type === 'image' ||
-          child.type === 'imageReference' ||
-          (child.type === 'text' && !child.value.trim()),
-      ))
-  )
-}
 
 const relativeHref = (url: string) =>
   url !== '' && isLocalHref(url) && !url.startsWith('/') && !url.startsWith('#')
