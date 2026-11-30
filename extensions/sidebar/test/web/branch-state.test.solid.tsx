@@ -223,6 +223,57 @@ it("shows the coordinator's own turns and calls, the tree's cost, its workers an
   harness.activity = {}
 })
 
+it('toggles every flight and tree Sub-agents group from the heading and palette commands', async ({
+  onTestFinished,
+}) => {
+  await registry.setLoaders({
+    'extensions/sidebar/web.solid.tsx': async () => ({ default: sidebar }),
+  })
+  const { container, stream } = await mount(onTestFinished)
+  const treeChild = parseConversationId(18)
+  stream.send('conversations', [
+    ...conversations,
+    { id: child, parentConversationId: branch, ownerTaskId: 3 as TaskId, busy: false },
+    { id: treeChild, parentConversationId: earlier, ownerTaskId: 4 as TaskId, busy: false },
+  ])
+  flush()
+  const press = async (ref: string) => {
+    expect(await agent.act({ steps: [{ ref, action: 'press' }] })).toMatchObject({ ok: true })
+    flush()
+  }
+  const group = (id: number) =>
+    container.querySelector(`[aria-label="Sub-agents of conversation ${id}"]`)
+  expect(group(branch)?.getAttribute('aria-expanded')).toBe('true')
+  await press('Collapse all sub-agents')
+  expect(group(branch)?.getAttribute('aria-expanded')).toBe('false')
+  await uiState.flush()
+  expect(harness.writes).toContainEqual({
+    key: 'ext.conversations.folded',
+    value: [branch, earlier],
+    source: 'agent',
+  })
+  writingAs('agent', () => runCommand('sidebar.subagents.expand'))
+  await settle()
+  flush()
+  await press('Earlier')
+  expect(group(branch)?.getAttribute('aria-expanded')).toBe('true')
+  expect(group(earlier)?.getAttribute('aria-expanded')).toBe('true')
+  await press(`Sub-agents of conversation ${branch}`)
+  expect(group(branch)?.getAttribute('aria-expanded')).toBe('false')
+  expect(container.querySelector('[aria-label="Collapse all sub-agents"]')).not.toBeNull()
+  await press('Collapse all sub-agents')
+  expect(group(earlier)?.getAttribute('aria-expanded')).toBe('false')
+  await press('Expand all sub-agents')
+  expect(group(branch)?.getAttribute('aria-expanded')).toBe('true')
+  expect(group(earlier)?.getAttribute('aria-expanded')).toBe('true')
+  writingAs('agent', () => runCommand('sidebar.subagents.collapse'))
+  await settle()
+  flush()
+  expect(group(branch)?.getAttribute('aria-expanded')).toBe('false')
+  expect(group(earlier)?.getAttribute('aria-expanded')).toBe('false')
+  await expectDistinctAgentNames(agent)
+})
+
 it('marks a never-opened branch unseen once it answers after seen tracking began', async ({
   onTestFinished,
 }) => {
@@ -278,57 +329,6 @@ it('marks a never-opened branch unseen once it answers after seen tracking began
   answered(6_000, 5_000)
   flush()
   expect(status()).toBe('unseen')
-})
-
-it('toggles every flight and tree Sub-agents group from the heading and palette commands', async ({
-  onTestFinished,
-}) => {
-  await registry.setLoaders({
-    'extensions/sidebar/web.solid.tsx': async () => ({ default: sidebar }),
-  })
-  const { container, stream } = await mount(onTestFinished)
-  const treeChild = parseConversationId(18)
-  stream.send('conversations', [
-    ...conversations,
-    { id: child, parentConversationId: branch, ownerTaskId: 3 as TaskId, busy: false },
-    { id: treeChild, parentConversationId: earlier, ownerTaskId: 4 as TaskId, busy: false },
-  ])
-  flush()
-  const press = async (ref: string) => {
-    expect(await agent.act({ steps: [{ ref, action: 'press' }] })).toMatchObject({ ok: true })
-    flush()
-  }
-  const group = (id: number) =>
-    container.querySelector(`[aria-label="Sub-agents of conversation ${id}"]`)
-  expect(group(branch)?.getAttribute('aria-expanded')).toBe('true')
-  await press('Collapse all sub-agents')
-  expect(group(branch)?.getAttribute('aria-expanded')).toBe('false')
-  await uiState.flush()
-  expect(harness.writes).toContainEqual({
-    key: 'ext.conversations.folded',
-    value: [branch, earlier],
-    source: 'agent',
-  })
-  writingAs('agent', () => runCommand('sidebar.subagents.expand'))
-  await settle()
-  flush()
-  await press('Earlier')
-  expect(group(branch)?.getAttribute('aria-expanded')).toBe('true')
-  expect(group(earlier)?.getAttribute('aria-expanded')).toBe('true')
-  await press(`Sub-agents of conversation ${branch}`)
-  expect(group(branch)?.getAttribute('aria-expanded')).toBe('false')
-  expect(container.querySelector('[aria-label="Collapse all sub-agents"]')).not.toBeNull()
-  await press('Collapse all sub-agents')
-  expect(group(earlier)?.getAttribute('aria-expanded')).toBe('false')
-  await press('Expand all sub-agents')
-  expect(group(branch)?.getAttribute('aria-expanded')).toBe('true')
-  expect(group(earlier)?.getAttribute('aria-expanded')).toBe('true')
-  writingAs('agent', () => runCommand('sidebar.subagents.collapse'))
-  await settle()
-  flush()
-  expect(group(branch)?.getAttribute('aria-expanded')).toBe('false')
-  expect(group(earlier)?.getAttribute('aria-expanded')).toBe('false')
-  await expectDistinctAgentNames(agent)
 })
 
 it('lets an agent switch, rename, and persist a folded section', async ({ onTestFinished }) => {

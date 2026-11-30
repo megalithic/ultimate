@@ -424,10 +424,6 @@ async function forkSession(
   return fork.id
 }
 
-/**
- * `SideChatApi.open`: a side chat of standing @ultimate of its own, apart from the user's side chat of @ultimate, so
- * each caller's thread stays separate. It runs and ends like any side chat; the sidebar lists it under its title.
- */
 async function openDetached(host: ExtensionHost, text: string, title: string, ctx: Context) {
   const source = (await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, ctx))?.ultimate
   if (source === undefined) throw new Error('No standing @ultimate to open a side chat on')

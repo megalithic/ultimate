@@ -252,7 +252,7 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
   expect(seed.counts).toEqual({
     memories: 3,
     todos: 1,
-    questions: 3,
+    questions: 4,
     automations: 1,
     scripts: 2,
   })
@@ -309,7 +309,7 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
       owner: 'ultimate',
     },
   ])
-  expect(after.todos.next).toBe(6)
+  expect(after.todos.next).toBe(7)
   expect(after.seed.applied).toBeGreaterThan(0)
   expect(after.seed.automations).toEqual(['Daily'])
   const chapterEntries = async () => {
@@ -336,7 +336,7 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
   expect(JSON.stringify(entry.model)).toContain(PREPARED.handoff)
   expect(JSON.stringify(entry.model)).toContain('continue that work')
   expect(JSON.stringify(entry.model)).toContain(
-    '3 memories, 1 todos, 3 questions, 1 automations, 2 scripts',
+    '3 memories, 1 todos, 4 questions, 1 automations, 2 scripts',
   )
   // Simulate the crash window: creation committed but dream did not record its automation receipt.
   await f.harness.commit(async (tx) => {
@@ -600,7 +600,7 @@ it('seeds a chapter without the optional to-dos extension', async () => {
   await f.source()
   const seed = await buildSeed(f.host, PREPARED)
   expect(seed.todos).toEqual([])
-  expect(seed.questions).toHaveLength(3)
+  expect(seed.questions).toHaveLength(4)
   await writeSeed(join(f.home, 'chapters', 'without-todos'), seed)
   await f.close()
   await prepareChapterRequest(f.home, 'without-todos')()

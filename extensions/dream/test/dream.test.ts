@@ -527,6 +527,13 @@ it('reads tool numbers from the trace, with unused tools and frequent errors', a
         count: 1,
         examples: [{ at: '#8/9', args: '{}' }],
       },
+      {
+        name: 'codemode',
+        error: `Script error:\n${cause}`,
+        tail: `Script failed\nOutput:\n${'x'.repeat(200)}\nScript error:\n${cause}`.slice(-240),
+        count: 1,
+        examples: [{ at: '#8/43', args: '' }],
+      },
     ],
   })
   expect(statsSince({ since: new Date(250).toISOString() })).toBe(250)

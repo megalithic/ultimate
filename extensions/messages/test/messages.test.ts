@@ -920,7 +920,8 @@ it('answers questions to the user through answer cards or input in the sender co
   // Asking typed into the recipient leaves that question open: only later input answers it.
   const replied = await ask('Which option?')
   expect(replied).toMatchObject({ to: 'user', reply: true, state: 'delivered' })
-  await f.service().answer(replied.id, 'Option 1', context)
+  // A reply names the question it answers (`1: …`); one that names none leaves the card open.
+  await f.service().answer(replied.id, '1: Option 1', context)
   await f.opened.harness.waitForIdle(context)
   expect(await state(replied.id)).toBe('answered')
 
@@ -932,7 +933,7 @@ it('answers questions to the user through answer cards or input in the sender co
   // Two open questions: answering one leaves the other open, and typing anywhere answers neither.
   const first = await ask('Which command?')
   const second = await ask('Approve the preview?')
-  await f.service().answer(first.id, 'Q: Which command?\nA: Both', context, {
+  await f.service().answer(first.id, '1: Both', context, {
     device: 'phone safari',
     login: 'alice@example.com',
   })
@@ -941,9 +942,7 @@ it('answers questions to the user through answer cards or input in the sender co
   expect(await state(second.id)).toBe('delivered')
   // With two cards open the answer reads as the answer to its own: the asker never has to guess which.
   await until(async () =>
-    f.observed.some((t) =>
-      t.includes(`Answer to message ${first.id}:\nQ: Which command?\nA: Both`),
-    ),
+    f.observed.some((t) => t.includes(`Answer to message ${first.id}:\n1: Both`)),
   )
   expect(f.observed.filter((t) => t.includes(`Answer to message ${second.id}`))).toEqual([])
   // Each answer is the user's input to the asker, recorded once with its reply's message and never its text.
@@ -956,7 +955,7 @@ it('answers questions to the user through answer cards or input in the sender co
       conversation: f.recipient.id,
       kind: 'answer',
       message: answer.id,
-      length: 'Q: Which command?\nA: Both'.length,
+      length: '1: Both'.length,
       device: 'phone safari',
       login: 'alice@example.com',
     },
@@ -964,10 +963,10 @@ it('answers questions to the user through answer cards or input in the sender co
       conversation: f.recipient.id,
       kind: 'answer',
       message: expect.any(Number),
-      length: 'Option 1'.length,
+      length: '1: Option 1'.length,
     },
   ])
-  expect(JSON.stringify(inputs)).not.toContain('Which command')
+  expect(JSON.stringify(inputs)).not.toContain('Both')
   // The answer is placed with who clicked it, so the asker's hooks can name the sender; the other answer carries none.
   const delivered = (await f.recipient.context(context)).entries.filter(
     (entry) => MessageEntry.is(entry) && entry.data.from === 'user',
@@ -1054,8 +1053,8 @@ it('atomically admits only one answer-card reply through the Messages service', 
   await f.send('user', 'Keep it running?')
   const id = (await f.log())!.messages.at(-1)!.id
   const results = await Promise.allSettled([
-    f.service().answer(id, 'Q: Keep it running?\nA: Yes', context),
-    f.service().answer(id, 'Q: Keep it running?\nA: No', context),
+    f.service().answer(id, '1: Yes', context),
+    f.service().answer(id, '1: No', context),
   ])
   expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
   expect(
@@ -1772,7 +1771,7 @@ it("keeps the user's answer answered when the branch's run on it ends with a pro
       }),
   )
   const question = (await f.log())!.messages.find((m) => m.from === b.id && m.to === 'user')!
-  await f.service().answer(question.id, 'Q: A?\nA: Yes PROVIDERERROR', context)
+  await f.service().answer(question.id, '1: Yes PROVIDERERROR', context)
   await b.settled()
   await b.later('Continue after the provider error')
   const messages = (await f.log())!.messages

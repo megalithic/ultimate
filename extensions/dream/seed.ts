@@ -77,23 +77,26 @@ export async function buildSeed(host: ExtensionHost, prepared: Prepared): Promis
       if (!openQuestion(message)) continue
       const ref = `#${message.id}`
       const answered = message.answered ?? {}
-      if (message.questions?.length)
-        for (const [index, { text, options }] of message.questions.entries())
-          if (!(index in answered))
-            questions.push({
-              text,
-              ref,
-              ...(options?.length
-                ? {
-                    options: options.map(({ label, key, recommended }) => ({
-                      label,
-                      ...(key ? { key } : {}),
-                      ...(recommended ? { recommended } : {}),
-                    })),
-                  }
-                : {}),
-            })
-          else questions.push({ text: message.text, ref })
+      if (!message.questions?.length) {
+        questions.push({ text: message.text, ref })
+        continue
+      }
+      for (const [index, { text, options }] of message.questions.entries()) {
+        if (index in answered) continue
+        questions.push({
+          text,
+          ref,
+          ...(options?.length
+            ? {
+                options: options.map(({ label, key, recommended }) => ({
+                  label,
+                  ...(key ? { key } : {}),
+                  ...(recommended ? { recommended } : {}),
+                })),
+              }
+            : {}),
+        })
+      }
     }
     for (const slug of about)
       if (!memories[slug]) throw new Error(`Chapter seed lost user memory ${slug}`)
