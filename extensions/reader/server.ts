@@ -16,6 +16,7 @@ import {
   checkoutRoots,
   gitCommonDir,
   markdownPaths,
+  readHead,
   readImage,
   readResolved,
   resolveMarkdown,
@@ -23,6 +24,7 @@ import {
 import type { Grant } from './paths.ts'
 import { bundle } from './bundle.ts'
 import { readFolder } from './folder.ts'
+import { summaryOf } from './blocks.ts'
 import {
   BundleAction,
   FilesAction,
@@ -30,6 +32,7 @@ import {
   GrantAction,
   ImageAction,
   ReadAction,
+  SummariesAction,
   ThreadAction,
   ThreadsDoc,
 } from './refs.ts'
@@ -101,7 +104,16 @@ const threadDeps = (host: ExtensionHost): ThreadDeps => ({
     }, context),
 })
 
-export const userActions = ['grant', 'read', 'image', 'files', 'thread', 'folder', 'bundle']
+export const userActions = [
+  'grant',
+  'read',
+  'image',
+  'files',
+  'thread',
+  'folder',
+  'bundle',
+  'summaries',
+]
 
 export const actions = {
   bundle: implementAction(BundleAction, async (args, { host }) =>
@@ -117,6 +129,35 @@ export const actions = {
       ])
     }, context)
     return { absolute }
+  }),
+  summaries: implementAction(SummariesAction, async (args, { host }) => {
+    const paths = fieldOf(args, 'paths')
+    if (
+      !Array.isArray(paths) ||
+      paths.length > 200 ||
+      paths.some((path) => typeof path !== 'string')
+    )
+      throw new Error('paths must be at most 200 strings')
+    const roots = await rootsOf(host, conversationOf(args))
+    const access = await grantsOf(host)
+    const files = await Promise.all(
+      (paths as string[]).map(async (path) => {
+        const file = await resolveMarkdown(path, roots, access).catch((error: unknown) => {
+          if (error instanceof Error) return undefined
+          throw error
+        })
+        const head = file && (await readHead(file.absolute))
+        if (!file || head === undefined) return { path, readable: false as const }
+        return {
+          path,
+          readable: true as const,
+          absolute: file.absolute,
+          mtime: file.mtime,
+          ...summaryOf(head),
+        }
+      }),
+    )
+    return { files }
   }),
   folder: implementAction(FolderAction, async (args, { host }) =>
     readFolder(

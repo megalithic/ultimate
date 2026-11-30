@@ -47,6 +47,7 @@
     "extensions/messages/waiting.ts",
     "extensions/messages/working.ts",
     "extensions/projects/links.ts",
+    "extensions/reader/points.ts",
     "extensions/sidebar/colour.ts",
     "extensions/sidebar/points.ts",
     "extensions/cloud/types.ts",

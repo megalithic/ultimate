@@ -2,6 +2,7 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 import {
   FileTextIcon,
   FolderOpenIcon,
+  ListIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
   ShieldCheckIcon,
@@ -73,6 +74,7 @@ import {
 import type { Change, Draft, Drafts, Writing } from './comments.ts'
 import { notifyDrafts, tabId, useDrafts } from './drafts.solid.tsx'
 import { DecisionBlock } from './decision.solid.tsx'
+import { Documents } from './documents.solid.tsx'
 import { ExportMenu } from './export.solid.tsx'
 import { exportFooter } from './export.ts'
 import { Footer, SentBar } from './footer.solid.tsx'
@@ -239,6 +241,7 @@ function Notice(props: { children: JSX.Element }) {
 function NoFile() {
   return (
     <Notice>
+      <Documents />
       <FileTextIcon class="size-5 text-muted-foreground/60" />
       <span>Open a markdown file to read it here and comment on it.</span>
       <PickButton label="Pick a file…" />
@@ -486,6 +489,16 @@ function Opened(props: ReaderProps & { phone: boolean }) {
           <Show when={data()}>
             {(current) => <ExportMenu file={current()} conversation={props.origin} />}
           </Show>
+          <Button
+            aria-label="Show Reader documents"
+            onClick={() => props.setPath('')}
+            size="xs"
+            title="Documents"
+            variant="ghost"
+          >
+            <ListIcon />
+            Documents
+          </Button>
           <PickButton label="Open…" variant="ghost" />
           <Show when={props.phone && docked()}>
             {(id) => (

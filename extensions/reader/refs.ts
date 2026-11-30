@@ -37,6 +37,27 @@ export const FolderAction = actionRef<
   ReaderFolder
 >('reader', 'folder')
 
+/**
+ * User only: `{ paths }` (at most 200) → for each path Reader may read, its real absolute path and `summaryOf` its
+ * first 4 KB; paths it may not read come back with `readable: false` and nothing else.
+ */
+export const SummariesAction = actionRef<
+  { paths: string[]; conversation?: ConversationId },
+  {
+    files: (
+      | {
+          path: string
+          readable: true
+          absolute: string
+          title?: string
+          description?: string
+          mtime: number
+        }
+      | { path: string; readable: false }
+    )[]
+  }
+>('reader', 'summaries')
+
 /** User only: explicitly grant one real absolute markdown file outside the project; expands `~/`. */
 export const GrantAction = actionRef<{ path: string }, { absolute: string }>('reader', 'grant')
 
