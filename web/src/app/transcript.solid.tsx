@@ -278,20 +278,21 @@ function TranscriptView(props: {
         found && found.getBoundingClientRect().height > 0 ? found : undefined
       const content = keeper.content()
       const element =
-        shown(selector === undefined ? undefined : content.querySelector(`${row} ${selector}`)) ??
         shown(
           call === undefined
             ? undefined
             : content.querySelector(`${row} [data-tool-call-id="${CSS.escape(call)}"]`),
-        ) ??
-        content.querySelector(row)
+        ) ?? content.querySelector(row)
       if (element) {
         keeper.holdInView(element)
+        const marked =
+          shown(selector === undefined ? undefined : content.querySelector(`${row} ${selector}`)) ??
+          element
         if (highlight) {
-          element.removeAttribute('data-revealed')
-          void (element as HTMLElement).offsetWidth
-          element.setAttribute('data-revealed', '')
-          element.addEventListener('animationend', () => element.removeAttribute('data-revealed'), {
+          marked.removeAttribute('data-revealed')
+          void (marked as HTMLElement).offsetWidth
+          marked.setAttribute('data-revealed', '')
+          marked.addEventListener('animationend', () => marked.removeAttribute('data-revealed'), {
             once: true,
           })
         }

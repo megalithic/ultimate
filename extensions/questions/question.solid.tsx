@@ -280,8 +280,10 @@ export function QuestionItem(props: {
             </span>
             <span
               class={cn(
-                'ms-auto flex min-w-0 shrink-[2] items-center gap-1.5 font-mono text-[11px]',
-                words() ? 'text-muted-foreground' : 'text-muted-foreground/60',
+                'ms-auto flex items-center gap-1.5 font-mono text-[11px]',
+                words()
+                  ? 'min-w-0 shrink-[2] text-muted-foreground'
+                  : 'shrink-0 text-muted-foreground/60',
               )}
             >
               <Show when={words()} fallback={<span class="whitespace-nowrap">not answered</span>}>
