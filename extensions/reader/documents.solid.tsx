@@ -17,7 +17,7 @@ import {
   useNow,
 } from '@/sdk/solid'
 import { openReader } from './link.solid.tsx'
-import { documentPaths, listDocuments, ReaderDocuments } from './points.ts'
+import { documentPaths, listDocuments, omitted, ReaderDocuments } from './points.ts'
 import type { ListedDocument } from './points.ts'
 import { GrantAction, SummariesAction, ThreadsDoc } from './refs.ts'
 
@@ -49,7 +49,7 @@ export function Documents() {
             {(document) => <DocumentRow document={document()} />}
           </For>
         </ul>
-        <Show when={wanted().more}>
+        <Show when={omitted(wanted().rest, listed())}>
           {(more) => (
             <p class="mbs-2 font-mono text-[11px] text-muted-foreground/70">
               {more()} older documents not shown

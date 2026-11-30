@@ -32,15 +32,13 @@ export const DOCUMENTS_LIMIT = 200
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
 export function documentPaths(offered: readonly ReaderDocument[], threads: Record<string, Thread>) {
-  const paths = [
-    ...offered.toSorted((a, b) => b.at - a.at).map((document) => document.path),
-    ...Object.keys(threads),
+  const unique = [
+    ...new Set([
+      ...offered.toSorted((a, b) => b.at - a.at).map((document) => document.path),
+      ...Object.keys(threads),
+    ]),
   ]
-  const unique = [...new Set(paths)]
-  return {
-    paths: unique.slice(0, DOCUMENTS_LIMIT),
-    more: Math.max(0, unique.length - DOCUMENTS_LIMIT),
-  }
+  return { paths: unique.slice(0, DOCUMENTS_LIMIT), rest: unique.slice(DOCUMENTS_LIMIT) }
 }
 
 export function listDocuments(
@@ -52,6 +50,11 @@ export function listDocuments(
   const wanted = new Set(documentPaths(offered, threads).paths)
   const byFile = new Map<string, ListedDocument>()
   const add = (document: ListedDocument) => {
+    const listed = byFile.get(document.path)
+    if (listed) {
+      listed.thread ??= document.thread
+      return
+    }
     if (!wanted.has(document.path)) return
     const found = summary.get(document.path)
     const readable = found?.readable ? found : undefined
@@ -80,4 +83,9 @@ export function listDocuments(
     })
   const recency = (document: ListedDocument) => Math.max(document.at, document.mtime ?? 0)
   return [...byFile.values()].toSorted((a, b) => recency(b) - recency(a))
+}
+
+export const omitted = (rest: readonly string[], listed: readonly ListedDocument[]) => {
+  const shown = new Set(listed.flatMap((document) => [document.path, document.absolute]))
+  return rest.filter((path) => !shown.has(path)).length
 }

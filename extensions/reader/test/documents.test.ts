@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { parseConversationId } from '../../../lib/ids.ts'
-import { documentPaths, listDocuments } from '../points.ts'
+import { documentPaths, listDocuments, omitted } from '../points.ts'
 
 const one = parseConversationId(1)
 const seven = parseConversationId(7)
@@ -36,7 +36,25 @@ it('asks for at most 200 paths, newest offers first, and counts the rest', () =>
     title: String(at),
     at,
   }))
-  const { paths, more } = documentPaths(offered, {})
-  expect([paths.length, paths[0], more]).toEqual([200, '/n/204.md', 5])
+  const { paths, rest } = documentPaths(offered, {})
+  expect([paths.length, paths[0], rest.length]).toEqual([200, '/n/204.md', 5])
   expect(listDocuments(offered, {}, undefined)).toHaveLength(200)
+})
+
+it('joins a thread to a listed alias even when the cap leaves its own path out', () => {
+  const offered = Array.from({ length: 200 }, (_, at) => ({
+    key: String(at),
+    path: at === 199 ? '~/notes/a.md' : `/n/${at}.md`,
+    title: String(at),
+    at,
+  }))
+  const threads = { '/home/notes/a.md': { id: seven, from: one, path: 'a.md' } }
+  const { paths, rest } = documentPaths(offered, threads)
+  expect(rest).toEqual(['/home/notes/a.md'])
+  const listed = listDocuments(offered, threads, [
+    { path: '~/notes/a.md', readable: true, absolute: '/home/notes/a.md', mtime: 1 },
+  ])
+  expect(paths).toHaveLength(200)
+  expect(listed.find((document) => document.path === '~/notes/a.md')?.thread).toBe(seven)
+  expect(omitted(rest, listed)).toBe(0)
 })
