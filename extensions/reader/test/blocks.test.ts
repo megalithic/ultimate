@@ -118,6 +118,12 @@ it('summarises a file by front matter, else its first heading and sentence', () 
     description: 'No title, a link only',
   })
   expect(summaryOf('---\ntitle: [a, b]\n---\n')).toEqual({})
+  expect(summaryOf('---\ntitle: "[Draft] Garden"\n---\n')).toEqual({ title: '[Draft] Garden' })
+  expect(summaryOf('````md\n```\n# Inside\n````\n# Outside\n')).toEqual({ title: 'Outside' })
+  expect(summaryOf('Setext title\n===\n\nFirst line. Then.')).toEqual({
+    title: 'Setext title',
+    description: 'First line.',
+  })
 })
 
 const SAMPLE = [

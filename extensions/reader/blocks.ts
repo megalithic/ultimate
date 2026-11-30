@@ -22,8 +22,10 @@ export function frontMatterFields(source: string) {
   for (const line of frontMatterOf(source).split(/\r?\n/).slice(1, -1)) {
     const match = /^([A-Za-z][\w-]*):[ \t]*(.*)$/.exec(line)
     if (!match) continue
-    const value = match[2].trim().replace(/^(['"])(.*)\1$/, '$2')
-    if (value && !/^[[{|>]/.test(value)) values.set(match[1], value)
+    const raw = match[2].trim()
+    if (/^[[{|>]/.test(raw)) continue
+    const value = raw.replace(/^(['"])(.*)\1$/, '$2')
+    if (value) values.set(match[1], value)
   }
   return values
 }
@@ -42,17 +44,30 @@ export function summaryOf(source: string): { title?: string; description?: strin
   const lines = text.slice(frontMatterOf(text).length).split('\n')
   let title = fields.get('title')
   let description = fields.get('description')
-  let fence = false
+  let fence: string | undefined
   for (let index = 0; index < lines.length && !(title && description); index++) {
     const line = lines[index]
-    if (/^ {0,3}(?:`{3,}|~{3,})/.test(line)) {
-      fence = !fence
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (fence !== undefined) {
+      if (
+        marker?.[0] === fence[0] &&
+        marker.length >= fence.length &&
+        !line.slice(line.indexOf(marker) + marker.length).trim()
+      )
+        fence = undefined
       continue
     }
-    if (fence || !line.trim()) continue
+    if (marker) {
+      fence = marker
+      continue
+    }
+    if (!line.trim()) continue
     const heading = /^ {0,3}#\s+(.*?)(?:\s+#+)?\s*$/.exec(line)
-    if (heading) {
-      title ??= plainInline(heading[1]) || undefined
+    const underline = /^ {0,3}(=+|-+)\s*$/.exec(lines[index + 1] ?? '')?.[1]
+    if (heading || underline) {
+      if (heading || underline?.startsWith('='))
+        title ??= plainInline(heading?.[1] ?? line) || undefined
+      if (underline) index++
       continue
     }
     if (/^ {0,3}(?:#{2,6}\s|[-*+>|]|\d+[.)]\s|<|(?:-{3,}|\*{3,}|_{3,})\s*$)/.test(line)) continue
@@ -60,7 +75,7 @@ export function summaryOf(source: string): { title?: string; description?: strin
     let paragraph = line
     while (
       lines[index + 1]?.trim() &&
-      !/^ {0,3}(?:#|[-*+>|]|\d+[.)]\s|`{3}|~{3})/.test(lines[index + 1])
+      !/^ {0,3}(?:#|[-*+>|=]|\d+[.)]\s|`{3}|~{3})/.test(lines[index + 1])
     )
       paragraph += ` ${lines[++index]}`
     const plain = plainInline(paragraph)

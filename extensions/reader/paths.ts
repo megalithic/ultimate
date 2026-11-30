@@ -224,7 +224,7 @@ export const HEAD_BYTES = 4096
 
 export async function readHead(absolute: string, bytes = HEAD_BYTES) {
   const nofollow = process.platform === 'darwin' ? O_NOFOLLOW_ANY : constants.O_NOFOLLOW
-  const handle = await open(absolute, constants.O_RDONLY | nofollow).catch(
+  const handle = await open(absolute, constants.O_RDONLY | constants.O_NONBLOCK | nofollow).catch(
     ignoring(
       isMissing,
       isAccessDenied,
@@ -237,7 +237,8 @@ export async function readHead(absolute: string, bytes = HEAD_BYTES) {
     if (!(await handle.stat()).isFile()) return undefined
     const buffer = Buffer.alloc(bytes)
     const { bytesRead } = await handle.read(buffer, 0, bytes, 0)
-    return buffer.subarray(0, bytesRead).toString('utf8')
+    const head = buffer.subarray(0, bytesRead).toString('utf8')
+    return bytesRead === bytes ? head.replace(/\uFFFD+$/, '') : head
   } finally {
     await handle.close()
   }
