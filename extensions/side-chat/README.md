@@ -24,4 +24,9 @@ The side chat is the `side-chat` agent definition in `agents/side-chat.md`: its 
 
 ## Extension contract
 
+`api.ts`'s `SideChatApi.open(text, { title? }, ctx)` lets another server extension (the dotfiles' Shade, say) open a
+side chat of standing @ultimate of its own: forked at @ultimate's last finished turn, titled `title`, with `text` as its
+first turn. It stays apart from the user's side chat of @ultimate (it is in no source's `side-chat.session`, so each
+caller's thread stays separate and the sidebar lists it under its title), and it ends and summarizes like any side chat.
+
 `refs.ts` defines the `side-chat` actions and the two documents. `side-chat.session` on the root tracks each source's open fork or last ending, all fork ids, `side-chat.fork` holds fork-local state, including transcripts. `side-chat.transcribe` reads a recording from `<home>/side-chat/<fork>/`; `side-chat.quiet` handles inactivity, explicit ending, summary delivery and cleanup. The web facet renders turns, handoffs and summaries, including the formats already in stored history.

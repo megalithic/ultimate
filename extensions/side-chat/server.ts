@@ -100,6 +100,7 @@ import type {
   SideChatTurn,
 } from './refs.ts'
 import { sideChatPrompt } from './prompt.ts'
+import { SideChatApi } from './api.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024
@@ -369,12 +370,12 @@ async function forkSession(
   source: ConversationId,
   at: EntryId,
   configured: Awaited<ReturnType<typeof sideChatDefinition>>,
-  { question }: { question?: BoardMessage },
+  { question, detached }: { question?: BoardMessage; detached?: { title: string } },
 ) {
   if ((await tx.doc(Fork, source)).of !== undefined)
     throw new Error('A side chat cannot open another side chat')
   const sourceName = await sourceNameOf(host, tx, source)
-  const previous = session.sessions?.[source]?.last
+  const previous = detached ? undefined : session.sessions?.[source]?.last
   const { definition, family, model, thinking } = configured
   const fork = await tx.forkConversation(source, at, { ownership: { kind: 'ownerless' } })
   const startedAt = Date.now()
@@ -402,8 +403,15 @@ async function forkSession(
   agent.modelTools = Array.isArray(loaded)
     ? [...new Set([...loaded, ...own])]
     : { ...loaded, add: [...new Set([...(loaded?.add ?? []), ...own])] }
-  Object.assign(await tx.doc(host.metadata, fork.id), { title: 'Side chat', label: 'side-chat' })
+  Object.assign(await tx.doc(host.metadata, fork.id), {
+    title: detached?.title ?? 'Side chat',
+    label: 'side-chat',
+  })
   await host.need(ConversationsApi).setAutomaticSummaries(tx, fork.id, false)
+  if (detached) {
+    await keepAwake(tx, host, fork.id)
+    return fork.id
+  }
   session.sessions ??= {}
   session.sessions[source] = {
     id: fork.id,
@@ -414,6 +422,32 @@ async function forkSession(
   session.forks = [...(session.forks ?? []), fork.id]
   await keepAwake(tx, host, fork.id)
   return fork.id
+}
+
+/**
+ * `SideChatApi.open`: a side chat of standing @ultimate of its own, apart from the user's side chat of @ultimate, so
+ * each caller's thread stays separate. It runs and ends like any side chat; the sidebar lists it under its title.
+ */
+async function openDetached(host: ExtensionHost, text: string, title: string, ctx: Context) {
+  const source = (await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, ctx))?.ultimate
+  if (source === undefined) throw new Error('No standing @ultimate to open a side chat on')
+  const answer = await lastSettledInputAnswer(host, source, ctx)
+  const configured = await sideChatDefinition(host)
+  const id = await host.harness().commit(async (tx) => {
+    const session = await tx.doc(Session, ROOT_CONVERSATION_ID)
+    const at = await answerIncludingClosingToolResults(tx, source, answer)
+    const fork = await forkSession(host, tx, session, source, at, configured, {
+      detached: { title },
+    })
+    await host.need(ConversationsApi).submitAfter(tx, fork, {
+      type: 'input',
+      content: text,
+      requestId: `side-chat:open:${fork}`,
+    })
+    return fork
+  }, ctx)
+  host.harness().resume()
+  return { id }
 }
 
 const questionMessage = async (tx: Tx, id: number) =>
@@ -1304,6 +1338,12 @@ export default function sideChatExtension(host: ExtensionHost) {
   host.need(ConversationsApi)
   host.need(MessagesApi)
   host.implement(PageAgentPages, { pageFor: (id, ctx) => pageOfLatestTurn(host, id, ctx) })
+  host.implement(SideChatApi, {
+    open(text, { title }, ctx) {
+      if (typeof text !== 'string' || !text.trim()) throw new Error('Expected nonempty text')
+      return openDetached(host, text, title?.trim().slice(0, 200) || 'Side chat', ctx)
+    },
+  })
   return defineExtension({
     name: 'side-chat',
     tasks: [transcribe(host), quiet(host)],

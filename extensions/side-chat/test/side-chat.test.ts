@@ -1,5 +1,5 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import {
   fauxAssistantMessage,
@@ -27,6 +27,18 @@ let ultimateRoot: string
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
 beforeAll(async () => {
   ultimateRoot = await sourceCopy(await temp())
+  // Another extension opening a side chat through the service, as a server facet would.
+  await mkdir(join(ultimateRoot, 'extensions/side-chat-probe'), { recursive: true })
+  await writeFile(
+    join(ultimateRoot, 'extensions/side-chat-probe/server.ts'),
+    `import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { SideChatApi } from ${JSON.stringify(resolve('extensions/side-chat/api.ts'))}
+export const actions = {
+  open: ({ text, title }, { host }) => host.need(SideChatApi).open(text, { title }, BACKGROUND_CONTEXT),
+}
+export default { name: 'side-chat-probe' }
+`,
+  )
 })
 afterEach(async () => {
   vi.unstubAllGlobals()
@@ -244,6 +256,39 @@ it('two sources keep independent forks and last summaries; X preserves only its 
   expect(JSON.stringify(f.requests.at(-1)!.messages)).toContain(
     `The previous side chat (#${talk.id}) handed this back to ${name}:\\nDecided: a quiet toggle.`,
   )
+})
+
+it('SideChatApi opens titled side chats of @ultimate of their own, beside the user’s side chat', async () => {
+  const f = await fixture()
+  const mine = await f.turn({ key: 'mine', text: 'my own side chat' })
+  const open = async (text: string, title: string) => {
+    const opened = await post(f.server, '/api/extensions/side-chat-probe/actions/open', {
+      args: { text, title },
+    })
+    expect([opened.status, opened.data.error]).toEqual([200, undefined])
+    const id = opened.data.result.id as ConversationId
+    await (await f.server.harness.conversation(id, context))!.waitForIdle(context)
+    return id
+  }
+  const first = await open('FROM SERVICE', 'Shade tell')
+  const second = await open('ANOTHER', 'Second tell')
+  expect(new Set([mine.id, first, second]).size).toBe(3)
+  expect((await f.forkOf(first))?.of).toBe(f.main)
+  expect((await f.session())?.id).toBe(mine.id)
+  expect(JSON.stringify(f.requests.at(-2)!.messages)).toContain('FROM SERVICE')
+  expect(JSON.stringify(f.requests.at(-1)!.messages)).toContain('MAIN HISTORY')
+  await until(() =>
+    f.server.api
+      .conversations()
+      .some((c) => c.id === first && c.title === 'Shade tell' && c.label === 'side-chat'),
+  )
+  expect(
+    (
+      await post(f.server, '/api/extensions/side-chat-probe/actions/open', {
+        args: { text: '  ', title: 'x' },
+      })
+    ).data.error,
+  ).toContain('Expected nonempty text')
 })
 
 it('Talk it through forks the asker at the card, drafts without sending, then summarizes, answers once and concludes', async () => {
