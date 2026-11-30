@@ -12,6 +12,7 @@ it('lists root siblings and subfolders without hidden, skipped or symlink entrie
         writeFile(join(root, name), 'text'),
       ),
     )
+    await writeFile(join(root, 'a.md'), '---\ntitle: Alpha\n---\n# Heading\n\nFirst. Second.')
     await Promise.all(['child', '.hidden', 'node_modules'].map((name) => mkdir(join(root, name))))
     await symlink(join(root, 'a.md'), join(root, 'link.md'))
     await symlink(join(root, 'child'), join(root, 'linked'))
@@ -19,8 +20,8 @@ it('lists root siblings and subfolders without hidden, skipped or symlink entrie
       root,
       folder: '',
       files: [
-        { name: 'a.md', path: 'a.md' },
-        { name: 'b.markdown', path: 'b.markdown' },
+        { name: 'a.md', path: 'a.md', title: 'Alpha', description: 'First.' },
+        { name: 'b.markdown', path: 'b.markdown', description: 'text' },
       ],
       folders: [{ name: 'child', path: 'child' }],
       truncated: false,

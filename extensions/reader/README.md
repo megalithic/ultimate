@@ -35,7 +35,10 @@ block. The file is read again whenever the docked conversation's transcript chan
 focus, so the agent's edits show while you read. Prose and comment cards keep a narrow reading measure; fenced code
 (including diagrams), tables and image-only paragraphs expand into the centred, padded content area up to 72rem.
 
-A quiet folder sidebar lists sibling markdown files and expandable subfolders; the current file is marked.
+A quiet folder sidebar lists sibling markdown files and expandable subfolders; the current file is marked. Each file
+row shows its title (front-matter `title`, else its first `#` heading, else the filename) with the filename small and
+muted below, and its front-matter `description`, else its first sentence, on hover (`blocks.ts` `summaryOf`). Only
+the first 4 KB of each file are read for this, through a handle that does not follow symlinks; rows never wrap.
 On phones, **Folder** opens the same navigation in a sheet. With four or more `##` sections, **On this page**
 links to each section and marks the section in view. Flat front matter `source`, `written`, `commit` and `by`
 appear as one muted provenance line under the title; the raw front matter remains available, collapsed.

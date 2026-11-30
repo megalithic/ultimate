@@ -16,7 +16,7 @@ it('renders folder controls with distinct agent names and marks the current file
         root: '/project',
         folder: '',
         files: [
-          { name: 'a.md', path: 'a.md' },
+          { name: 'a.md', path: 'a.md', title: 'Alpha plan', description: 'What alpha is for.' },
           { name: 'b.md', path: 'b.md' },
         ],
         folders: [{ name: 'child', path: 'child' }],
@@ -24,7 +24,10 @@ it('renders folder controls with distinct agent names and marks the current file
       }}
     />
   ))
-  expect(view.querySelector('[aria-current="page"]')?.textContent).toBe('a.md')
+  const current = view.querySelector<HTMLElement>('[aria-current="page"]')!
+  expect(current.textContent).toBe('Alpha plana.md')
+  expect(current.title).toBe('What alpha is for.')
+  expect(view.querySelector('[aria-label="Read file b.md"]')?.textContent).toBe('b.md')
   view.querySelector<HTMLButtonElement>('[aria-label="Read file b.md"]')!.click()
   expect(open).toHaveBeenCalledWith('b.md')
   await expectDistinctAgentNames(agent)

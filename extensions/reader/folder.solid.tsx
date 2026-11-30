@@ -116,12 +116,18 @@ export function FolderEntries(props: {
           <Button
             aria-label={`Read file ${file.path}`}
             aria-current={file.path === props.current ? 'page' : undefined}
-            class="h-auto w-full justify-start whitespace-normal text-start font-normal aria-[current=page]:text-foreground"
+            class="h-auto w-full min-w-0 flex-col items-stretch gap-0 py-1 text-start font-normal aria-[current=page]:text-foreground"
             size="xs"
+            title={file.description ?? file.title ?? file.name}
             variant="ghost"
             onClick={() => props.onOpen(file.path)}
           >
-            {file.name}
+            <span class="truncate">{file.title ?? file.name}</span>
+            <Show when={file.title}>
+              <span class="truncate font-mono text-[10.5px] text-muted-foreground/70">
+                {file.name}
+              </span>
+            </Show>
           </Button>
         )}
       </For>

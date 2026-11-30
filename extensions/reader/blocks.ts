@@ -18,14 +18,63 @@ export function frontMatterOf(source: string) {
   return match?.[0] ?? ''
 }
 
-export function provenanceOf(source: string) {
+export function frontMatterFields(source: string) {
   const values = new Map<string, string>()
   for (const line of frontMatterOf(source).split(/\r?\n/).slice(1, -1)) {
-    const match = /^(source|written|commit|by):[ \t]*(.*)$/.exec(line)
+    const match = /^([A-Za-z][\w-]*):[ \t]*(.*)$/.exec(line)
     if (!match) continue
     const value = match[2].trim().replace(/^(['"])(.*)\1$/, '$2')
-    if (value) values.set(match[1], value)
+    if (value && !/^[[{|>]/.test(value)) values.set(match[1], value)
   }
+  return values
+}
+
+const plainInline = (text: string) =>
+  text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`~]+/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+export function summaryOf(source: string): { title?: string; description?: string } {
+  const text = source.replace(/\r\n?/g, '\n')
+  const fields = frontMatterFields(text)
+  const lines = text.slice(frontMatterOf(text).length).split('\n')
+  let title = fields.get('title')
+  let description = fields.get('description')
+  let fence = false
+  for (let index = 0; index < lines.length && !(title && description); index++) {
+    const line = lines[index]
+    if (/^ {0,3}(?:`{3,}|~{3,})/.test(line)) {
+      fence = !fence
+      continue
+    }
+    if (fence || !line.trim()) continue
+    const heading = /^ {0,3}#\s+(.*?)(?:\s+#+)?\s*$/.exec(line)
+    if (heading) {
+      title ??= plainInline(heading[1]) || undefined
+      continue
+    }
+    if (/^ {0,3}(?:#{2,6}\s|[-*+>|]|\d+[.)]\s|<|(?:-{3,}|\*{3,}|_{3,})\s*$)/.test(line)) continue
+    if (description !== undefined) continue
+    let paragraph = line
+    while (
+      lines[index + 1]?.trim() &&
+      !/^ {0,3}(?:#|[-*+>|]|\d+[.)]\s|`{3}|~{3})/.test(lines[index + 1])
+    )
+      paragraph += ` ${lines[++index]}`
+    const plain = plainInline(paragraph)
+    description = (/^.+?[.!?](?=\s|$)/.exec(plain)?.[0] ?? plain).slice(0, 240)
+  }
+  return {
+    ...(title && { title: title.slice(0, 200) }),
+    ...(description && { description }),
+  }
+}
+
+export function provenanceOf(source: string) {
+  const values = frontMatterFields(source)
   return ['source', 'written', 'commit', 'by']
     .flatMap((key) => {
       const value = values.get(key)

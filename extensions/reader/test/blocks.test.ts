@@ -11,6 +11,7 @@ import {
   markdownTarget,
   place,
   provenanceOf,
+  summaryOf,
   readSpec,
   selectedLines,
   sectionsOf,
@@ -102,6 +103,21 @@ it('reads only flat provenance keys and strips matching quotes', () => {
   ).toBe('Design · written 2026-11-20 · commit abc1234 · by @ultimate')
   expect(provenanceOf('# Title\nsource: not front matter')).toBe('')
   expect(provenanceOf('---\ntitle: Other\n---')).toBe('')
+})
+
+it('summarises a file by front matter, else its first heading and sentence', () => {
+  expect(
+    summaryOf('---\ntitle: "Garden plan"\ndescription: Beds for spring.\n---\n# Other\n\nBody.'),
+  ).toEqual({ title: 'Garden plan', description: 'Beds for spring.' })
+  expect(
+    summaryOf(
+      '---\nsource: x\n---\n\n```md\n# Not a title\n```\n# Compost **notes**\n\n- list\n\nCompost needs\nair. More here.',
+    ),
+  ).toEqual({ title: 'Compost notes', description: 'Compost needs air.' })
+  expect(summaryOf('## Section\n\nNo title, a [link](x.md) only')).toEqual({
+    description: 'No title, a link only',
+  })
+  expect(summaryOf('---\ntitle: [a, b]\n---\n')).toEqual({})
 })
 
 const SAMPLE = [
