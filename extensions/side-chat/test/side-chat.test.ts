@@ -274,6 +274,12 @@ it('SideChatApi opens titled side chats of @ultimate of their own, beside the us
   const second = await open('ANOTHER', 'Second tell')
   expect(new Set([mine.id, first, second]).size).toBe(3)
   expect((await f.forkOf(first))?.of).toBe(f.main)
+  expect((await f.forkOf(first))?.startedAt).toEqual(expect.any(Number))
+  // The opening text is the user's typed turn, so a handoff quotes it as their words.
+  const turns = (
+    await (await f.server.harness.conversation(first, context))!.context(context)
+  ).entries.filter((entry) => entry.kind === 'side-chat.turn')
+  expect(turns.map((entry) => (entry.data as { text: string }).text)).toEqual(['FROM SERVICE'])
   expect((await f.session())?.id).toBe(mine.id)
   expect(JSON.stringify(f.requests.at(-2)!.messages)).toContain('FROM SERVICE')
   expect(JSON.stringify(f.requests.at(-1)!.messages)).toContain('MAIN HISTORY')

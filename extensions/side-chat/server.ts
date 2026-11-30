@@ -140,6 +140,7 @@ export const Fork = defineDoc<
     quiet?: TaskId
     activeAt?: number
     previous?: { id: ConversationId; summary: string }
+    startedAt?: number
   }
 >({
   kind: SideChatForkDoc.kind,
@@ -383,6 +384,7 @@ async function forkSession(
     of: source,
     at,
     seen: at,
+    startedAt,
     ...(previous?.summary ? { previous: { id: previous.id, summary: previous.summary } } : {}),
     ...(question ? { question: question.id } : {}),
   })
@@ -435,10 +437,12 @@ async function openDetached(host: ExtensionHost, text: string, title: string, ct
     const fork = await forkSession(host, tx, session, source, at, configured, {
       detached: { title },
     })
+    const turn: SideChatTurn = { key: `open:${fork}`, text: text.trim(), route: 'text' }
     await host.need(ConversationsApi).submitAfter(tx, fork, {
       type: 'input',
-      content: text,
       requestId: `side-chat:open:${fork}`,
+      entry: { kind: SideChatTurnEntry.kind, data: turn },
+      content: [{ type: 'text', text: `The user, typed: ${turn.text}` }],
     })
     return fork
   }, ctx)
@@ -1224,7 +1228,7 @@ function quietTask(host: ExtensionHost) {
             return { status: 'running', checkpoint: { phase: 'wait' } }
           state.ending ??= { reason: 'quiet' }
           const session = await tx.doc(Session, ROOT_CONVERSATION_ID)
-          const startedAt = session.sessions?.[state.of!]?.startedAt
+          const startedAt = state.startedAt ?? session.sessions?.[state.of!]?.startedAt
           return {
             status: 'running',
             checkpoint: {
