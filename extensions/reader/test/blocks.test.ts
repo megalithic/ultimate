@@ -124,6 +124,7 @@ it('summarises a file by front matter, else its first heading and sentence', () 
     title: 'Setext title',
     description: 'First line.',
   })
+  expect(summaryOf('- item\n===\n\n# Real title\n')).toEqual({ title: 'Real title' })
 })
 
 const SAMPLE = [

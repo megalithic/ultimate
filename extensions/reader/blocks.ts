@@ -63,14 +63,17 @@ export function summaryOf(source: string): { title?: string; description?: strin
     }
     if (!line.trim()) continue
     const heading = /^ {0,3}#\s+(.*?)(?:\s+#+)?\s*$/.exec(line)
-    const underline = /^ {0,3}(=+|-+)\s*$/.exec(lines[index + 1] ?? '')?.[1]
-    if (heading || underline) {
-      if (heading || underline?.startsWith('='))
-        title ??= plainInline(heading?.[1] ?? line) || undefined
-      if (underline) index++
+    if (heading) {
+      title ??= plainInline(heading[1]) || undefined
       continue
     }
-    if (/^ {0,3}(?:#{2,6}\s|[-*+>|]|\d+[.)]\s|<|(?:-{3,}|\*{3,}|_{3,})\s*$)/.test(line)) continue
+    if (/^ {0,3}(?:#{2,6}\s|[-*+>|]|\d+[.)]\s|<|(?:-{3,}|\*{3,}|_{3,}|=+)\s*$)/.test(line)) continue
+    const underline = /^ {0,3}(=+|-+)\s*$/.exec(lines[index + 1] ?? '')?.[1]
+    if (underline) {
+      if (underline.startsWith('=')) title ??= plainInline(line) || undefined
+      index++
+      continue
+    }
     if (description !== undefined) continue
     let paragraph = line
     while (
