@@ -4,6 +4,7 @@ import {
   FolderOpenIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
+  ShieldCheckIcon,
 } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from 'solid-js'
@@ -79,7 +80,7 @@ import { FolderSidebar } from './folder.solid.tsx'
 import { ImageConversation } from './image.solid.tsx'
 import { InReadFile, reachedLine, useLineTarget, usePath } from './link.solid.tsx'
 import { pickerDialog } from './picker.solid.tsx'
-import { ReadAction, ThreadAction, ThreadsDoc } from './refs.ts'
+import { GrantAction, ReadAction, ThreadAction, ThreadsDoc } from './refs.ts'
 import type { ReadFile, Thread } from './refs.ts'
 import { registerCommentSelection } from './shortcuts.ts'
 
@@ -189,6 +190,41 @@ function PickButton(props: { label: string; variant?: 'ghost' | 'outline' }) {
       <FolderOpenIcon />
       {props.label}
     </Button>
+  )
+}
+
+const grantable = (path: string, error: unknown) =>
+  /^(?:\/|~\/)/.test(path.trim()) && errorMessage(error).endsWith('outside the project')
+
+function AllowButton(props: { path: string; onAllowed: () => void }) {
+  const [busy, setBusy] = createSignal(false)
+  const [failed, setFailed] = createSignal('')
+  const allow = async () => {
+    setBusy(true)
+    setFailed('')
+    try {
+      await api.action(GrantAction, { path: props.path })
+      props.onAllowed()
+    } catch (error) {
+      setFailed(errorMessage(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Button
+        aria-label={`Allow Reader to read ${props.path} and open it`}
+        disabled={busy()}
+        onClick={allow}
+        size="xs"
+        title="Allow Reader to read this one file for 30 days, then open it"
+      >
+        <ShieldCheckIcon />
+        Allow and open
+      </Button>
+      <Show when={failed()}>{(message) => <span class="text-error">{message()}</span>}</Show>
+    </>
   )
 }
 
@@ -372,6 +408,9 @@ function Opened(props: ReaderProps & { phone: boolean }) {
               {(error) => (
                 <Notice>
                   <span class="text-error">{errorMessage(error())}</span>
+                  <Show when={grantable(props.path, error())}>
+                    <AllowButton path={props.path} onAllowed={() => void file.refetch()} />
+                  </Show>
                   <PickButton label="Pick another file…" />
                 </Notice>
               )}
