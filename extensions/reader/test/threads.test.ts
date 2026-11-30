@@ -1,6 +1,6 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { expect, it } from 'vitest'
-import { parseConversationId } from '../../../lib/ids.ts'
+import { parseConversationId } from '../../../lib/ids.shared.ts'
 import type { Thread } from '../refs.ts'
 import { threadFor } from '../threads.ts'
 import type { ThreadDeps } from '../threads.ts'

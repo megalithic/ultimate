@@ -1,5 +1,5 @@
 import { exec } from './exec.ts'
-import { meansNone } from './errors.ts'
+import { meansNone } from './errors.shared.ts'
 import { git } from './git.ts'
 
 export type GithubRepo = {
@@ -36,7 +36,7 @@ export async function readGithubRepo(key: string): Promise<GithubRepo> {
 
 export function projectKey(remote: string): string | undefined {
   const match =
-    /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/]+@)?github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/*$/i.exec(
+    /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/]+@)?github\.com(?:-[\w-]+)?[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/*$/i.exec(
       remote.trim(),
     )
   return match ? `github.com/${match[1]}/${match[2]}`.toLowerCase() : undefined

@@ -1,29 +1,20 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Tx } from '@earendil-works/pi-durable'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, writeFileSync } from 'node:fs'
-import { mkdir, readdir, rm } from 'node:fs/promises'
+import { mkdir, open, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isMissing, inProcess } from '../../lib/errors.ts'
+import { isMissing, inProcess } from '../../lib/errors.shared.ts'
 import { readPidFile, spawnGroup, stopGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
+import { BackgroundGroups } from './api.ts'
 
 export type Started = { conversation: ConversationId; name: string }
 
-export const BackgroundGroups = defineDoc<{ started: Record<string, string[]> }>({
-  kind: 'coding-tools.background',
-  checkpointWhen: () => false,
-  version: 1,
-  scope: 'conversation',
-  history: 'latest',
-  fork: 'initial',
-  initial: () => ({ started: {} }),
-})
-
 const groups = (home: string) => join(home, 'background')
 const conversationGroups = (home: string, id: string) => join(groups(home), id)
-const startedByThisProcess = (name: string) => name.startsWith(`${process.pid}-`)
+export const startedByThisProcess = (name: string) => name.startsWith(`${process.pid}-`)
 const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 export const dropHostNodeEnv = 'unset NODE_ENV'
 
@@ -70,12 +61,50 @@ export async function startBackground(
     log,
     started: { conversation, name },
     stop: () => stopGroup(pid, { pidFile, leader: group }),
+    exited: group.ended.then(() => ({
+      exitCode: group.child.exitCode,
+      signal: group.child.signalCode,
+    })),
+  }
+}
+
+export async function logTail(path: string, lines = 20, chars = 4000) {
+  let file
+  try {
+    file = await open(path)
+  } catch (error) {
+    if (isMissing(error)) return ''
+    throw error
+  }
+  try {
+    const { size } = await file.stat()
+    const start = Math.max(0, size - chars * 4)
+    const { buffer, bytesRead } = await file.read(
+      Buffer.alloc(size - start),
+      0,
+      size - start,
+      start,
+    )
+    const kept = buffer.subarray(0, bytesRead).toString('utf8').trimEnd().split('\n')
+    if (start > 0 && kept.length > 1) kept.shift()
+    return kept.slice(-lines).join('\n').slice(-chars)
+  } finally {
+    await file.close()
   }
 }
 
 export async function recordStarted(tx: Tx, { conversation, name }: Started) {
   const { started } = await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)
   started[conversation] = [...(started[conversation] ?? []), name]
+}
+
+export async function forgetStarted(tx: Tx, keep: (name: string) => boolean) {
+  const { started } = await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)
+  for (const [conversation, names] of Object.entries(started)) {
+    const kept = names.filter(keep)
+    if (kept.length) started[conversation] = kept
+    else delete started[conversation]
+  }
 }
 
 export async function takeStarted(tx: Tx, conversations: ConversationId[]) {

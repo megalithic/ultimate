@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { formatAgo, formatDuration } from '../lib/format.ts'
+import { formatAgo, formatDuration } from '../lib/format.shared.ts'
 import { formatStamp, formatTime } from '../web/src/sdk/format.ts'
 
 const minute = 60_000

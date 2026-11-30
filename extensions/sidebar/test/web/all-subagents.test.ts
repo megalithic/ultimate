@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { allSubagents, anySubagentsOpen, subagentParents } from '../../listed.ts'
+import { allSubagents, anySubagentsOpen, subagentParents } from '../../listed.web.ts'
 
 const conversations = [
   { id: 1 },

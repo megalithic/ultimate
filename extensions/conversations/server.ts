@@ -1,5 +1,4 @@
-import { conversationIdentity, parseConversationId } from '../../lib/ids.ts'
-import { unknownInChapter } from '../../lib/chapters.ts'
+import { conversationIdentity, parseConversationId } from '../../lib/ids.shared.ts'
 import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
 import { join } from 'node:path'
 import type { Context } from '@earendil-works/chord/context'
@@ -26,10 +25,10 @@ import {
   summaryHistory,
 } from './summary.ts'
 import { summaryModel, summaryModelSetting, summaryModelStatus } from './summary-model.ts'
-import { parseSummaryModel } from './summary-model-ref.ts'
+import { parseSummaryModel } from './summary-model-ref.shared.ts'
 import { implementAction } from '../../lib/actions.ts'
-import { isSideChat } from '../../lib/acting-as.ts'
 import type { ActionInput } from '../../lib/actions.ts'
+import { chapterHolding } from '../../lib/chapters.ts'
 import { updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import { overviewBehavior } from './overview.ts'
 import { activityBehavior } from './activity.ts'
@@ -41,6 +40,7 @@ import { SubmitAfter, submitAfter } from './submit.ts'
 import {
   ContextUsageDoc,
   ConversationsApi,
+  ExternalSessions,
   Marks,
   Overview,
   Previews,
@@ -57,10 +57,11 @@ import {
   SummariesAction,
   SummaryModelAction,
 } from './refs.ts'
+import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 const Fixed = defineDoc<{ fixed?: true }>({
   kind: 'conversations.fixed',
-  checkpointWhen: () => false,
+  checkpointWhen: checkpointEvery(100),
   version: 1,
   scope: 'conversation',
   history: 'latest',
@@ -72,7 +73,7 @@ export const docs = [Summaries, Overview, Fixed, ContextUsageDoc, Marks]
 
 const IdentityAtContextHead = defineDoc<{ head?: number }>({
   kind: 'conversations.identity',
-  checkpointWhen: () => false,
+  checkpointWhen: checkpointEvery(100),
   version: 1,
   scope: 'conversation',
   history: 'latest',
@@ -99,16 +100,33 @@ async function identityNoteOncePerContextHead(tx: Tx, id: ConversationId) {
 const record = (host: Pick<ExtensionHost, 'harness'>, id: ConversationId, caller: Context) =>
   host.harness().commit((tx) => tx.conversation(id), caller)
 
+async function unknownConversation(
+  host: Pick<ExtensionHost, 'home' | 'chapter'>,
+  id: ConversationId,
+  verb: string,
+): Promise<Error> {
+  const chapter = await chapterHolding(host.home, host.chapter.name, id)
+  if (!chapter) return new Error(`Unknown conversation ${id}`)
+  return new Error(
+    `Unknown conversation ${id}: chapter ${chapter} holds it, and a closed chapter's conversations cannot be ${verb} here. Its history is still readable, as in entries(${id}, { chapter: '${chapter}' }).`,
+  )
+}
+
 async function topLevelId(host: ExtensionHost, args: ActionInput<{ id: number }>) {
   const value = args && typeof args === 'object' && !Array.isArray(args) ? args.id : undefined
   if (typeof value !== 'number' || !Number.isInteger(value))
     throw new Error('Expected a conversation id')
   const id = parseConversationId(value)
   const found = await record(host, id, context)
-  if (!found) throw new Error(unknownInChapter(id, host.chapter.name, false))
-  if (found.owner) throw new Error(`Conversation ${id} is owned, not a top-level conversation`)
+  if (!found) throw await unknownConversation(host, id, 'reached')
+  if (found.owner) throw ownedError(id, found.owner.conversationId)
   return id
 }
+
+const ownedError = (id: ConversationId, owner: ConversationId) =>
+  new Error(
+    `#${id} is a subagent of #${owner}, not a top-level conversation; it concludes with its owner`,
+  )
 
 async function refuseFixed(
   host: Pick<ExtensionHost, 'want'>,
@@ -196,6 +214,8 @@ async function concludeAndStopOtherTrees(
     const owned = await concludeIn(host, tx, ids, from ?? 'user')
     return { tree: owned, callerWouldWaitForItself: from !== undefined && owned.has(from) }
   }, context)
+  using external = await host.want(ExternalSessions)?.stop([...tree])
+  void external
   const stopped: ConversationId[] = []
   if (!callerWouldWaitForItself) {
     const busy = new Set(
@@ -236,15 +256,15 @@ async function ownedTree(tx: Tx, ids: ConversationId[]) {
   return tree
 }
 export async function concludeIn(
-  host: Pick<ExtensionHost, 'want' | 'emit' | 'chapter'>,
+  host: Pick<ExtensionHost, 'want' | 'emit' | 'home' | 'chapter'>,
   tx: Tx,
   ids: ConversationId[],
   by: ConversationId | 'landing' | 'user',
 ) {
   for (const id of ids) {
     const found = await tx.conversation(id)
-    if (!found) throw new Error(unknownInChapter(id, host.chapter.name, false))
-    if (found.owner) throw new Error(`Conversation ${id} is owned, not a top-level conversation`)
+    if (!found) throw await unknownConversation(host, id, 'concluded')
+    if (found.owner) throw ownedError(id, found.owner.conversationId)
     await refuseFixed(host, tx, id, 'concluded')
   }
   const ui = await tx.doc(UiState, ROOT_CONVERSATION_ID)
@@ -278,17 +298,17 @@ function conversationIds(args: ActionInput<{ ids: number[] }>): ConversationId[]
 }
 
 function resume(host: ExtensionHost, ids: ConversationId[]) {
-  return host.harness().commit((tx) => resumeWithAncestorsIn(tx, ids, host.chapter.name), context)
+  return host.harness().commit((tx) => resumeWithAncestorsIn(tx, ids), context)
 }
 
-async function resumeWithAncestorsIn(tx: Tx, ids: ConversationId[], chapter: string) {
+async function resumeWithAncestorsIn(tx: Tx, ids: ConversationId[]) {
   const ancestors = new Set<ConversationId>()
   for (const id of ids) {
     let current: ConversationId | undefined = id
     while (current !== undefined && !ancestors.has(current)) {
       ancestors.add(current)
       const found = await tx.conversation(current)
-      if (!found) throw new Error(unknownInChapter(current, chapter, false))
+      if (!found) throw new Error(`Unknown conversation ${current}`)
       current = found.owner?.conversationId ?? found.parent?.conversationId
     }
   }
@@ -326,6 +346,7 @@ export default (host: ExtensionHost) => {
   host.want(Trees)
   host.want(Release)
   host.want(Previews)
+  host.want(ExternalSessions)
   host.implement(ConversationsApi, {
     subject: (id, caller) => subject(host, id, caller),
     concludeIn: (tx, ids, by) => concludeIn(host, tx, ids, by),
@@ -361,11 +382,10 @@ export default (host: ExtensionHost) => {
     tasks: [...summaries.tasks, SubmitAfter],
     hooks: [
       ...summaries.hooks,
-      // Pi upstream: @earendil-works/pi-durable@1.6.0 — patched transactional beforeInput hook. Drop when Pi ships input-placement hooks.
+      // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched transactional beforeInput hook. Drop when Pi ships input-placement hooks.
       hook(GenerationTask, {
         beforeInput: async (_input, api) => {
-          if (!(await isSideChat(host, api.tx, api.conversationId)))
-            await resumeWithAncestorsIn(api.tx, [api.conversationId], host.chapter.name)
+          await resumeWithAncestorsIn(api.tx, [api.conversationId])
           return identityNoteOncePerContextHead(api.tx, api.conversationId)
         },
         beforeRequest: (request, api) => {
@@ -397,7 +417,7 @@ export default (host: ExtensionHost) => {
         }
         if (!immutableOwnershipIsTopLevel.get(input.conversationId)) return undefined
         const cacheStableConversationGuidance = [
-          'Other conversations in this project are separate agents with their own context, and some may work in your checkout: check `git status` before broad changes, never revert or reformat changes you did not make, and coordinate through the user.',
+          'Other conversations in this project are separate agents with their own context.',
           'In codemode, `ultimate.conversations()` lists them with title, cwd and whether they are busy or concluded; `ultimate.entries(id)` shows what one did; `ultimate.projects()` lists other projects.',
         ].join('\n')
         return cacheStableConversationGuidance

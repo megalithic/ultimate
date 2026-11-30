@@ -1,3 +1,4 @@
+import { watch } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import {
   arch,
@@ -10,19 +11,20 @@ import {
   totalmem,
   userInfo,
 } from 'node:os'
-import { relative, basename, join } from 'node:path'
+import { relative, join } from 'node:path'
 import { projectSkills } from './skills.ts'
-import { projectSetup, projectSettings } from '../lib/project-setup.ts'
+import { projectName, projectSetup, projectSettings } from '../lib/project-setup.ts'
 import { loadProjectContextFiles } from '@earendil-works/pi-coding-agent'
 import type { ExtensionInfo, SystemInfo } from '../shared/protocol.ts'
 import type { Watch } from './extensions.ts'
 import type { PreparedHost } from './harness.ts'
 import { watchRoots } from './watch-roots.ts'
 import { exec as run } from '../lib/exec.ts'
-import { deadline } from '../lib/timers.ts'
+import { deadline } from '../lib/timers.shared.ts'
 import { corePath } from '../lib/layers.ts'
-import { rebuiltOnOpen } from '../lib/errors.ts'
-import type { Cancel } from '../lib/timers.ts'
+import { meansNone, rebuiltOnOpen } from '../lib/errors.shared.ts'
+import { closeOnWatchError } from '../lib/watch.ts'
+import type { Cancel } from '../lib/timers.shared.ts'
 
 export function skillInfo({
   skills,
@@ -43,6 +45,26 @@ export function skillInfo({
       ...(diagnostic.path && { path: diagnostic.path }),
     })),
   }
+}
+export function parseGitStatus(
+  output: string,
+): Pick<SystemInfo['code'], 'branch' | 'sha' | 'dirty'> {
+  let branch = ''
+  let sha = ''
+  let dirty = false
+  for (const line of output.split('\n')) {
+    if (!line) continue
+    if (line.startsWith('# branch.oid ')) {
+      const oid = line.slice('# branch.oid '.length)
+      if (oid !== '(initial)') sha = oid.slice(0, 7)
+    } else if (line.startsWith('# branch.head ')) {
+      const head = line.slice('# branch.head '.length)
+      if (head !== '(detached)') branch = head
+    } else if (!line.startsWith('# ')) {
+      dirty = true
+    }
+  }
+  return { branch, sha, dirty }
 }
 async function bytes(path: string) {
   try {
@@ -79,18 +101,12 @@ export async function createSystem(
   const reportError = (error: unknown) => notice(`System refresh failed: ${String(error)}`)
   async function refresh(git = false) {
     if (git) {
-      const command = async (args: string[]) => {
-        try {
-          return (await run('git', args, { cwd: host.ultimateRoot })).stdout.trim()
-        } catch {
-          return ''
-        }
-      }
+      const status = await run('git', ['status', '--porcelain=v2', '--branch'], {
+        cwd: host.ultimateRoot,
+      }).catch(meansNone)
       code = {
         ultimateRoot: host.ultimateRoot,
-        branch: await command(['branch', '--show-current']),
-        sha: await command(['rev-parse', '--short', 'HEAD']),
-        dirty: (await command(['status', '--porcelain'])).length > 0,
+        ...parseGitStatus(status?.stdout ?? ''),
         coreStale,
       }
       lastGit = Date.now()
@@ -105,7 +121,7 @@ export async function createSystem(
       build: host.build(),
       project: {
         root: host.projectRoot,
-        name: basename(host.projectRoot),
+        name: projectName(host.projectRoot, settings),
         ...(await projectSetup(host.projectRoot, host.userHome)),
         settings,
         ...(settingsError ? { settingsError } : {}),
@@ -166,6 +182,10 @@ export async function createSystem(
   const schedule = (_event?: string, path?: string | null) => {
     if (path === secrets) {
       rebuiltOnOpen('open reads secrets again', changed())
+      rebuiltOnOpen(
+        'open checks provider auth again',
+        host.modelRuntime.refresh({ allowNetwork: false }),
+      )
       return
     }
     if (path && corePath(relative(host.ultimateRoot, path))) {
@@ -199,6 +219,17 @@ export async function createSystem(
       watcher.off('all', schedule)
     }
   })
+  const gitDir = await run('git', ['rev-parse', '--absolute-git-dir'], {
+    cwd: host.ultimateRoot,
+  }).then(({ stdout }) => stdout.trim(), meansNone)
+  const headMoves = gitDir
+    ? closeOnWatchError(
+        watch(gitDir, (_event, name) => {
+          if (name?.startsWith('HEAD')) schedule()
+        }),
+        gitDir,
+      )
+    : undefined
   await refresh(true)
   return {
     current: () => value,
@@ -207,6 +238,7 @@ export async function createSystem(
       closed = true
       cancelRefresh?.()
       unwatch()
+      headMoves?.close()
       await chain
     },
   }

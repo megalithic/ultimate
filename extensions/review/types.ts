@@ -12,4 +12,5 @@ export type ReviewComments = {
   spec: string
   comments: ReviewComment[]
   note?: string
+  login?: string
 }

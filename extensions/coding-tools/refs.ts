@@ -1,5 +1,6 @@
 /** Coding tools in the browser: the event each commit made through the bash tool records. Browser-safe. */
 import type { ConversationId } from '@earendil-works/pi-durable'
+import { defineEntry } from '@earendil-works/pi-durable'
 import { defineEvent } from '../../shared/events.ts'
 import { actionRef, docRef } from '../../shared/extension-api.ts'
 
@@ -13,12 +14,26 @@ export const CancelAction = actionRef<{ callId: string }, null>('coding-tools', 
 
 /**
  * Conversation `conversation` started background group `name` (its pid file and log are `<home>/background/<conversation>/<name>.{pid,log}`).
- * Committed after the start checked that the conversation is not concluded, so the event log orders it against
- * `conversations.concluded`: a conclusion stops exactly the groups started before it.
+ * Committed with the group's entry in `BackgroundGroups` (`api.ts`), after the start checked that the conversation is
+ * not concluded, so a conclusion committed later stops it.
  */
 export const BackgroundStarted = defineEvent<{ conversation: ConversationId; name: string }>(
   'coding-tools.background-started',
 )
+
+/**
+ * A background group this conversation started ended: its `command`, `pgid`, the shell's `exitCode` (or the `signal`
+ * that ended it) and the last lines of its `log`. Written once per group, with the model text, so the agent reads it
+ * with its next input and does not poll the log.
+ */
+export const BackgroundEndedEntry = defineEntry<{
+  command: string
+  pgid: number
+  exitCode: number | null
+  signal: string | null
+  log: string
+  tail: string
+}>('coding-tools.background-ended')
 
 /**
  * Conversation `conversation` made commit `sha` (full) through the bash tool, in repository `repo` (its main

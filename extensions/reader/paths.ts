@@ -2,7 +2,7 @@ import { constants } from 'node:fs'
 import { open, realpath, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path'
-import { errnoCode, ignoring, isMissing, meansNone } from '../../lib/errors.ts'
+import { errnoCode, ignoring, isMissing, meansNone } from '../../lib/errors.shared.ts'
 import { git } from '../../lib/git.ts'
 
 export const MAX_BYTES = 2 * 1024 * 1024

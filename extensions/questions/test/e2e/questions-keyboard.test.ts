@@ -64,12 +64,9 @@ async function openCard() {
     server.host.faux!.appendResponses([route])
     const last = transcript.messages.at(-1)!
     return last.role === 'user' && last.content === 'ask'
-      ? fauxAssistantMessage(
-          [fauxToolCall('message', { to: 'user', text: 'The preview is ready.', questions })],
-          {
-            stopReason: 'toolUse',
-          },
-        )
+      ? fauxAssistantMessage([fauxToolCall('ask', { text: 'The preview is ready.', questions })], {
+          stopReason: 'toolUse',
+        })
       : fauxAssistantMessage('Noted.')
   }
   server.host.faux!.setResponses([route])
@@ -91,7 +88,10 @@ async function openCard() {
     env: { ...process.env, TMPDIR: undefined },
   })
   cleanup.push(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 900 },
+    serviceWorkers: 'block',
+  })
   await page.goto(`${server.url}/?conversation=${ultimate}`)
   const card = page.locator(`#app [data-questions-card="message:${asked.id}"]`)
   await card.locator('fieldset').nth(2).waitFor()
@@ -142,7 +142,7 @@ it('answers a decisions card with letters, arrows and Enter', async () => {
     exact: true,
   })
   await send.waitFor()
-  expect(await card.locator('textarea[data-note]').inputValue()).toBe(
+  expect(await card.locator('[data-note-box] textarea').inputValue()).toBe(
     'Also rename the tab.\nAnd soon.',
   )
   expect(await selected.count()).toBe(3)

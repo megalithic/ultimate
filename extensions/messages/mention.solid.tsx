@@ -2,7 +2,7 @@ import type { JSX } from '@solidjs/web'
 import { Show, createMemo } from 'solid-js'
 import { parseMessageMention, parseRemoteMessageMention } from '@/components/ai/mentions.ts'
 import { events, ROOT, useDocOf } from '@/sdk/solid'
-import { cardOf } from './caller.ts'
+import { cardOf } from './caller.shared.ts'
 import { openElsewhere } from './elsewhere.solid.tsx'
 import { MessagesDoc } from './refs.ts'
 

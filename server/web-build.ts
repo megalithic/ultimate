@@ -12,6 +12,7 @@ export interface WebBuildRequest {
   projectRoot: string
   userHome: string
   outDir: string
+  resultFile: string
   cacheDir: string
   broken: Record<string, string>
 }
@@ -27,6 +28,7 @@ let result: WebBuildResult
 try {
   const output = (await build({
     configFile: resolve(request.ultimateRoot, 'vite.config.ts'),
+    configLoader: 'native',
     root: resolve(request.ultimateRoot, 'web'),
     cacheDir: request.cacheDir,
     logLevel: 'error',
@@ -75,4 +77,4 @@ try {
     },
   }
 }
-process.stdout.write(JSON.stringify(result) + '\n')
+await writeFile(request.resultFile, JSON.stringify(result))

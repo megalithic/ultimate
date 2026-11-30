@@ -1,10 +1,8 @@
-# Questions
-
-Answer cards for questions to the user from @ultimate and branches. One thing asks: a reply-expected message to the user
-that carries `questions`. The asker's `message { to: 'user', text, questions }` declares them; messages validates them at the tool
+Answer cards for questions to the user from @ultimate and branches. One thing asks: an agent's `ask`, a reply-expected
+message to the user that carries `questions`. Its `ask { text, questions }` declares them; messages validates them at the tool
 boundary (`extensions/messages/questions.ts`) and stores them on the message, and the card renders exactly what was
-declared. No model reads the text, and nothing is extracted. Final answers never ask: the agents' instructions put
-every decision in such a message.
+declared. No model reads the text, and nothing is extracted. Plain final answers never ask: the agents' instructions put
+every decision in an `ask`.
 
 ```ts
 type Question = {
@@ -26,7 +24,7 @@ type Question = {
 The tool refuses, naming the question: no questions, a choice or multi with fewer than two options or repeated labels
 or keys, an option that is "Something else"/"Other" (the card adds it), a scale without an ascending range of at most
 10 steps, and repeated question texts or refs. Fields that do not apply to a kind are dropped, text is trimmed.
-`questions` goes only with a reply-expected message to `user`.
+`ask` requires `questions`; a message to an agent carries none.
 
 Each question stays open until a reply to its message answers it: the card's answers (exactly the questions picked or
 typed on it; its note answers none), or a free-text reply (`answer { text }`, a notification's reply, voice,
@@ -62,8 +60,9 @@ field (sent as a Reply to that message) and Dismiss. On desktop, 1–9 or an opt
 for Something else) chooses, ↑/↓ moves between questions, Enter goes to the next question while one is unanswered,
 and sends from the last one or once all are answered; ⇧Enter accepts the picks: it chooses them on the open questions still unanswered and sends at once, with no undo
 window (a held Send also skips the window but sends only what is chosen); `/` focuses the note field, where Enter sends and
-⇧Enter breaks a line; Esc clears an answer, leaves the note field or, while Undo fills, undoes (so does `u`; Enter sends at once). Only the shown
-conversation's newest open card takes these keys; they leave alone input/textarea editing and keys pressed in another
+⇧Enter breaks a line; Esc clears an answer, leaves the note field or, while Undo fills, undoes (so does `u`; Enter sends at once). The undo
+window holds Escape (`holdEscape`), so it undoes before Escape can stop a run; the keys register in the page's
+shortcut registry. Enter on a link or button inside a question stays with that control. Only the shown conversation's newest open card takes these keys; they leave alone input/textarea editing and keys pressed in another
 card, on another control or in the panel, whose cards take no global keys.
 
 What the user picked and typed on a card lives in durable UI state, by message (`ext.questions.cards`), so leaving a

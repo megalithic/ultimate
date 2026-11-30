@@ -13,7 +13,7 @@ import {
 } from '../paths.ts'
 import type { GrantAccess } from '../paths.ts'
 import { threadFor } from '../threads.ts'
-import { parseConversationId } from '../../../lib/ids.ts'
+import { parseConversationId } from '../../../lib/ids.shared.ts'
 
 const cleanup: string[] = []
 afterEach(async () => {

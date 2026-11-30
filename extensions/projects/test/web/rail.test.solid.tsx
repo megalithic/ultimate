@@ -4,9 +4,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
-import type { SystemInfo } from '../../../../shared/protocol.ts'
-import type { RemoteProject, RunningProject, StoppedProject } from '../../refs.ts'
-import { parseConversationId } from '../../../../lib/ids.ts'
+import type { RunningProject, StoppedProject } from '../../refs.ts'
+import { parseConversationId } from '../../../../lib/ids.shared.ts'
 
 const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
@@ -15,7 +14,6 @@ const harness = vi.hoisted(() => ({
   calls: [] as string[],
   projects: [] as RunningProject[],
   stopped: [] as StoppedProject[],
-  remotes: [] as RemoteProject[],
   changes: [] as { action: string; home: string; source: string | null }[],
   slowPinReads: false,
   failPinWrites: false,
@@ -41,7 +39,6 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     harness.calls.push(action)
     if (action === 'list') return Response.json({ result: harness.projects })
     if (action === 'stopped') return Response.json({ result: harness.stopped })
-    if (action === 'remotes') return Response.json({ result: harness.remotes })
     if (action === 'start' || action === 'forget') {
       const { args } = JSON.parse(init!.body as string) as { args: { home: string } }
       harness.changes.push({
@@ -125,7 +122,7 @@ function setVisibility(state: DocumentVisibilityState) {
 
 import { registry, store } from '../../../../web/src/sdk/client.ts'
 import { OpeningBar, Rail } from '../../rail.solid.tsx'
-import { TitlebarMachine } from '../../switcher.solid.tsx'
+import { PhoneButton, Picker } from '../../picker.solid.tsx'
 
 const agent = createAgent()
 beforeAll(() => vi.useFakeTimers())
@@ -137,7 +134,6 @@ beforeEach(async () => {
   harness.calls.length = 0
   harness.pinned = false
   harness.stopped = []
-  harness.remotes = []
   harness.changes.length = 0
   harness.slowPinReads = false
   harness.failPinWrites = false
@@ -148,8 +144,17 @@ beforeEach(async () => {
   harness.failPinReads = false
   resize(true)
   harness.projects = [
-    { name: 'ultimate', url: 'http://127.0.0.1:4747', current: true, busy: 1 },
-    { name: 'ultimate-eval', url: 'http://127.0.0.1:4748', current: false, questions: 2 },
+    { name: 'ultimate', url: 'http://127.0.0.1:4747', current: true, busy: 1, questions: 0 },
+    {
+      name: 'ultimate-eval',
+      url: 'http://127.0.0.1:4748',
+      current: false,
+      busy: 0,
+      idle: 3,
+      questions: 2,
+      failed: 1,
+      behind: 4,
+    },
     {
       name: 'my-app',
       url: 'http://127.0.0.1:4750',
@@ -441,69 +446,126 @@ it('gives way to another extension’s rail and to a phone', async () => {
   await registry.setLoaders({})
 })
 
-it('switches projects from the title bar on a phone: this Mac, other machines and Start, and shows only the machine elsewhere', async () => {
-  resize(false)
-  harness.projects[2] = { ...harness.projects[2], busy: 1 }
-  harness.remotes = [
-    { machine: 'studio', name: 'hub', url: 'https://studio.example:4749', questions: 1 },
-    { machine: 'studio', name: 'quiet', url: 'https://studio.example:4750' },
+it('groups other machines under their label, links them to their tailnet address, and dims an offline one', async () => {
+  harness.projects = [
+    ...harness.projects,
+    {
+      name: 'my-app',
+      url: 'https://laptop.tail1234.ts.net:4747',
+      current: false,
+      machine: 'laptop',
+      busy: 1,
+    },
+    {
+      name: 'game',
+      url: 'https://tower.tail1234.ts.net:4748',
+      current: false,
+      machine: 'tower',
+      offline: true,
+    },
   ]
-  harness.stopped = [{ name: 'old-app', home: '/state/old-app', root: '/work/old-app' }]
-  harness.sources[0].send('system', {
-    machine: { hostname: 'studio.local', home: '/home/test' },
-    project: { root: '/work/ultimate', name: 'ultimate' },
-  } as unknown as SystemInfo)
-  const container = renderSolid(() => <TitlebarMachine />)
-  await advance(100)
-  const trigger = agent
-    .snapshot()
-    .find((entry) => !entry.offPage && entry.label?.startsWith('Switch project'))!
-  expect(trigger.label).toBe('Switch project: Ultimate on studio, 3 waiting elsewhere')
-  const opened = agent.act({ steps: [{ ref: trigger.ref, action: 'setOpen', args: [true] }] })
-  await advance(100)
-  expect(await opened).toMatchObject({ ok: true })
-  await expectDistinctAgentNames(agent)
-  const items = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')]
-  expect(items.map((item) => [item.ariaLabel, item.getAttribute('href')])).toEqual([
-    ['Open Ultimate · this page · working', null],
-    ['Open Ultimate Eval · 2 for you', 'http://127.0.0.1:4748/'],
-    ['Open My App · working', 'http://127.0.0.1:4750/'],
-    ['Open Hub on studio · 1 for you', 'https://studio.example:4749/'],
-    ['Open Quiet on studio · not answering', 'https://studio.example:4750/'],
-    ['Start Old App', null],
+  const container = await mount()
+  await openRail(container)
+  const rows = [...container.querySelectorAll<HTMLElement>('[data-project]')]
+  expect(rows.map((row) => [row.getAttribute('href'), row.ariaLabel])).toEqual([
+    [null, 'Ultimate · :4747 · working · this tab'],
+    ['http://127.0.0.1:4748/', 'Ultimate Eval · :4748 · 2 for you'],
+    ['http://127.0.0.1:4750/', 'My App · owner/my-app · :4750'],
+    ['https://laptop.tail1234.ts.net:4747/', 'My App · laptop · :4747 · working'],
+    ['https://tower.tail1234.ts.net:4748/', 'Game · :4748 · offline'],
   ])
-  items.at(-1)!.click()
-  await advance(100)
-  expect(harness.changes).toEqual([{ action: 'start', home: '/state/old-app', source: 'person' }])
-
-  resize(true)
-  flush()
-  expect(container.querySelector('[data-ui="project-switcher"]')).toBeNull()
-  expect(container.textContent).toBe('studio')
+  expect(container.querySelector('[title="tower · offline"]')?.textContent).toContain('offline')
+  expect(container.querySelector('[title="laptop"]')).not.toBeNull()
 })
 
-it('shows the opening bar after a click until the page is left, shown again, or 15 s pass', async ({
-  onTestFinished,
-}) => {
-  const container = await mount()
-  const bar = () => container.querySelector('.animate-sweep')
-  const evalRow = container.querySelector<HTMLAnchorElement>('a[data-project="ultimate-eval"]')!
-  const preventNavigation = (event: MouseEvent) => event.preventDefault()
-  window.addEventListener('click', preventNavigation)
-  onTestFinished(() => window.removeEventListener('click', preventNavigation))
-  evalRow.click()
-  flush()
-  expect(bar()).not.toBeNull()
-  expect(evalRow.ariaLabel).toContain('opening')
-  expect(evalRow.parentElement?.title).toContain('opening')
-  window.dispatchEvent(new Event('pageshow'))
-  flush()
-  expect(bar()).toBeNull()
+it('opens the picker from the phone button with the rail’s projects grouped by machine, the current one not offered', async () => {
+  resize(false)
+  harness.projects = [
+    ...harness.projects,
+    {
+      name: 'game',
+      url: 'https://tower.tail1234.ts.net:4748',
+      current: false,
+      machine: 'tower',
+      offline: true,
+    },
+  ]
+  const container = renderSolid(() => (
+    <>
+      <PhoneButton />
+      <Picker />
+    </>
+  ))
+  await advance(100)
+  container.querySelector<HTMLButtonElement>('[aria-label="Open project picker"]')!.click()
+  await advance(100)
+  const dialog = document.querySelector('[role="dialog"]')!
+  expect(
+    [...dialog.querySelectorAll('[data-slot="command-group"]')].map((group) =>
+      [...group.querySelectorAll('[data-slot="command-item"]')].map((item) => [
+        item.textContent,
+        item.getAttribute('aria-disabled') === 'true',
+      ]),
+    ),
+  ).toEqual([
+    [
+      ['Ultimate1 running · 0 questionsthis tab', true],
+      ['Ultimate Eval0 running · 3 idle · 2 questions1 failed · 4 behind2 for you:4748', false],
+      ['My App:4750', false],
+    ],
+    [['Game:4748', false]],
+  ])
+  expect(dialog.textContent).toContain('This machine')
+  expect(dialog.textContent).toContain('toweroffline')
+})
 
-  evalRow.click()
-  flush()
-  await advance(14_999)
-  expect(bar()).not.toBeNull()
+it('unfolds a row’s stats only after resting 400 ms on its swatch, swaps them at once to the next swatch, and folds them on leaving', async () => {
+  harness.pinned = true
+  const container = await mount()
+  await advance(100)
+  const rows = [...container.querySelectorAll<HTMLElement>('[data-project]')]
+  const swatchOf = (row: HTMLElement) => row.querySelector('[data-project-swatch]')!.parentElement!
+  const unfolded = () =>
+    [...container.querySelectorAll('[data-stats]')].map((stats) => stats.textContent)
+  swatchOf(rows[1]).dispatchEvent(new PointerEvent('pointerenter'))
+  await advance(200)
+  swatchOf(rows[1]).dispatchEvent(new PointerEvent('pointerleave'))
+  await advance(400)
+  expect(unfolded()).toEqual([])
+  swatchOf(rows[1]).dispatchEvent(new PointerEvent('pointerenter'))
+  await advance(399)
+  expect(unfolded()).toEqual([])
   await advance(1)
-  expect(bar()).toBeNull()
+  expect(unfolded()).toEqual(['0 running · 3 idle · 2 questions1 failed · 4 behind'])
+  swatchOf(rows[1]).dispatchEvent(new PointerEvent('pointerleave'))
+  rows[1].parentElement!.dispatchEvent(new PointerEvent('pointerleave'))
+  flush()
+  swatchOf(rows[0]).dispatchEvent(new PointerEvent('pointerenter'))
+  flush()
+  expect(unfolded()).toEqual(['1 running · 0 questions'])
+  rows[0].parentElement!.dispatchEvent(new PointerEvent('pointerleave'))
+  flush()
+  expect(unfolded()).toEqual([])
+  expect(rows[1].parentElement!.title).toBe(
+    'Ultimate Eval · :4748 · 2 for you\n0 running · 3 idle · 2 questions\n1 failed · 4 behind',
+  )
+})
+
+it('rings a tile amber while a question waits, even while it works, and glows once only work is left', async () => {
+  harness.projects = [
+    harness.projects[0],
+    { name: 'my-app', url: 'http://127.0.0.1:4750', current: false, busy: 2, questions: 1 },
+  ]
+  const container = await mount()
+  await advance(4_000)
+  const swatch = () => container.querySelector<HTMLElement>('[data-project-swatch="my-app"]')!
+  expect(swatch().className).toContain('var(--color-warning)')
+  expect(swatch().className).not.toContain('animate-glow')
+  harness.projects = [harness.projects[0], { ...harness.projects[1], questions: 0 }]
+  await advance(4_000)
+  expect(swatch().className).toContain('animate-glow')
+  expect(swatch().className).not.toContain('var(--color-warning)')
+  harness.projects = [harness.projects[0], { ...harness.projects[1], busy: 0 }]
+  await advance(4_000)
+  expect(swatch().className).not.toContain('animate-glow')
 })

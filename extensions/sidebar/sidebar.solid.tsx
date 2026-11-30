@@ -1,7 +1,16 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { ChevronRight, ChevronsDownUp, ChevronsUpDown } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from 'solid-js'
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  mapArray,
+  Match,
+  Show,
+  Switch,
+} from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import {
   Collapsible,
@@ -25,11 +34,13 @@ import {
   notify,
   plural,
   useConversationSummary,
+  useDocOf,
+  useStore,
   useSystem,
   writerNow,
   writingAs,
 } from '@/sdk/solid'
-import { waitedOn } from '../../lib/waits.ts'
+import { waitedOn } from '../../lib/waits.web.ts'
 import { ConcludeAction, ResumeAction } from '../conversations/refs.ts'
 import type { KeptWork } from '../conversations/types.ts'
 import {
@@ -45,14 +56,15 @@ import {
   stateWord,
   waitingOnUser,
 } from '../messages/ui.solid.tsx'
+import { StartedDoc } from '../messages/refs.ts'
 import { talkToUltimate } from '../subagents/ui.solid.tsx'
 import { PendingAction } from '../workspaces/refs.ts'
 import { Landed, useLandings } from './landed.solid.tsx'
 import { LanderState } from './lander.solid.tsx'
-import { anySubagentsOpen } from './listed.ts'
-import { UnderUltimate } from './points.ts'
+import { anySubagentsOpen } from './listed.web.ts'
+import { RowEnd, UnderRow, UnderUltimate } from './points.web.ts'
 import { Project } from './project.solid.tsx'
-import { InFlight, inFlight, MemoryRow } from './root.solid.tsx'
+import { InFlight, inFlight, MemoryRow, StandingFlights } from './root.solid.tsx'
 import { ChildRow, Row, RowMenu, WaitLines } from './rows.solid.tsx'
 import {
   setAllSubagents,
@@ -114,9 +126,27 @@ function Tree() {
     for (const id of rootIds()) visit(id)
     return data
       .topLevel()
-      .filter((c) => open.has(c.id))
+      .filter((c) => open.has(c.id) || (c.label === 'acp' && !data.hidden().has(c.id)))
       .map((c) => c.id)
   })
+  const starters = mapArray(flights, (id) => {
+    const started = useDocOf(() => id, StartedDoc)
+    return () => ({ id, by: started()?.by })
+  })
+  const standingFlights = createMemo(() => {
+    const standing = new Set(Object.values(data.standingIds() ?? {}))
+    const result = new Map<ConversationId, ConversationId[]>()
+    for (const starter of starters()) {
+      const { id, by } = starter()
+      if (by === undefined || by === data.ultimateId() || !standing.has(by)) continue
+      result.set(by, [...(result.get(by) ?? []), id])
+    }
+    return result
+  })
+  const nested = createMemo(() => new Set([...standingFlights().values()].flat()))
+  const standingName = (id: ConversationId) =>
+    Object.entries(data.standingIds() ?? {}).find(([, standing]) => standing === id)?.[0] ??
+    `#${id}`
   const flightIds = createMemo(() => new Set(flights()))
   const earlier = createMemo(() => {
     const rest = listed().filter((c) => !data.roots().has(c.id) && !flightIds().has(c.id))
@@ -265,7 +295,20 @@ function Tree() {
               {(agent, index) => (
                 <Show
                   when={agent().label === 'lander' && index() === 0}
-                  fallback={tree(agent().id)}
+                  fallback={
+                    <div>
+                      {tree(agent().id)}
+                      <Show when={standingFlights().get(agent().id)}>
+                        {(ids) => (
+                          <StandingFlights
+                            ids={ids()}
+                            name={standingName(agent().id)}
+                            onConclude={onConclude}
+                          />
+                        )}
+                      </Show>
+                    </div>
+                  }
                 >
                   <div>
                     {tree(agent().id)}
@@ -278,7 +321,7 @@ function Tree() {
         </Show>
         <Slot name="sidebar.top" variant="inline" />
         <InFlight
-          ids={flights()}
+          ids={flights().filter((id) => !nested().has(id))}
           onConclude={onConclude}
           action={
             <Show when={flights().some((id) => data.subagents().has(id))}>
@@ -398,7 +441,7 @@ function HistoryGroup(props: {
     <Show when={props.count > 0}>
       <Collapsible class="pt-1">
         <CollapsibleTrigger
-          aria-label={props.label}
+          aria-label={`${props.label} conversations`}
           class={cn(
             'group/history flex w-full items-center gap-1 px-4 py-1.5 section-label outline-none hover:text-foreground',
             props.label === 'Concluded' && 'focus-visible:text-foreground',
@@ -408,7 +451,7 @@ function HistoryGroup(props: {
           {props.label} · {props.count}
         </CollapsibleTrigger>
         <CollapsibleContent
-          aria-label={props.label}
+          aria-label={`${props.label} conversations`}
           class="flex flex-col gap-0.5 pt-1"
           render={(panel) => <section {...panel} />}
         >
@@ -453,6 +496,9 @@ function ConversationTree(props: TreeProps) {
           <MemoryRow id={props.id} working={data.working().get(props.id) === 'self'} />
         </Match>
       </Switch>
+      <Show when={!props.nested}>
+        <Provided point={UnderRow} input={{ conversation: props.id }} />
+      </Show>
       <Show when={children()?.length}>
         <Collapsible
           bind={[
@@ -628,6 +674,13 @@ function StandingRow(props: { id?: ConversationId }) {
                 </span>
               </Show>
               <span class="shrink-0 font-mono text-[10px] text-muted-foreground/70">@{name()}</span>
+              <Show when={props.id}>
+                {(id) => (
+                  <span class="ml-auto self-center">
+                    <Provided point={RowEnd} input={{ conversation: id() }} />
+                  </span>
+                )}
+              </Show>
             </span>
             <span class="flex w-full min-w-0 items-center gap-2 pr-5 font-mono text-[10px] leading-4 text-muted-foreground">
               <Show
@@ -680,6 +733,14 @@ export function Seen() {
   const id = useShownId()
   const summary = useConversationSummary(id)
   const [seen, setSeen] = useSidebarState<Record<string, number>>('seen', {})
+  const [since, setSince] = useSidebarState<number | null>('seenSince', null)
+  const hasUiState = useStore((state) => state.shared !== undefined)
+  createEffect(
+    () => hasUiState() && since() === null,
+    (unset) => {
+      if (unset) writingAs('app', () => setSince(Date.now()))
+    },
+  )
   createEffect(
     () => {
       const current = summary()

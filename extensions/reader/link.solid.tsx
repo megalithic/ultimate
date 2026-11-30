@@ -11,7 +11,7 @@ import {
   writingAs,
 } from '@/sdk/solid'
 import type { InlineCodeRenderer, LinkRenderer } from '@/sdk/solid'
-import { cell } from '../../lib/cell.ts'
+import { cell } from '../../lib/cell.web.ts'
 import { hrefTarget, isLocalHref, markdownTarget } from './blocks.ts'
 import type { Target } from './blocks.ts'
 

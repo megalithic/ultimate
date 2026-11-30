@@ -14,7 +14,7 @@ import {
   useReady,
   useStore,
 } from '@/sdk/solid'
-import { callerOf, cardOf } from './caller.ts'
+import { callerOf, cardOf } from './caller.shared.ts'
 import { CallerAction, MessagesDoc } from './refs.ts'
 
 type Target =

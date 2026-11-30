@@ -10,8 +10,8 @@ import { InboxDoc, LiveDoc } from '@earendil-works/pi-durable'
 import { Messages } from '../../../messages/api.ts'
 import { launchHandshake, Automations } from '../../server.ts'
 import { Done, Exited } from '../../refs.ts'
-import type { Automation, AutomationListItem } from '../../types.ts'
-import { requestChapter } from '../../../../lib/chapters.ts'
+import type { Automation, AutomationListItem } from '../../types.shared.ts'
+import { prepareChapterRequest } from '../../../../lib/chapters.ts'
 import { context } from '../../../../server/harness.ts'
 import { eventHost, fauxServer, temp, until } from '../../../../test/helpers.ts'
 
@@ -138,6 +138,44 @@ it('starts a prompt run from script FIRE with its payload', async () => {
     ['automations.finished', { id: a.id, name: 'Summary', text: 'Complete' }],
   ])
   expect(await record()).toMatchObject({ fires: 1, enabled: false, script: { state: 'done' } })
+})
+
+it('records a burst of output in a few commits, every line in the log, and a one-shot fires only its first FIRE', async () => {
+  const { app, folder } = sharedFixture()
+  const caller = await app.harness.createConversation({ ownership: { kind: 'ownerless' } }, context)
+  const a = (await app.extensions.invoke(
+    'automations',
+    'create',
+    { name: 'Burst', ask: 'Watch' },
+    new AbortController().signal,
+    caller.id,
+  )) as Automation
+  await writeRun(folder(a.id), 'seq 1 2000; echo FIRE after the burst; echo FIRE again')
+  let ledgerCommits = 0
+  const observation = app.harness.observeCommits({
+    advance: (publication) => {
+      if (
+        publication.changes.some(
+          (change) =>
+            change.type === 'document' && change.record.kind === Automations.definition.kind,
+        )
+      )
+        ledgerCommits++
+    },
+    end: () => {},
+  })
+  await call(app, 'resume', a.id)
+  const record = async () => (await app.harness.snapshot(Automations, context))!.automations[a.id]
+  await until(async () => (await record()).script?.exitedAt !== undefined)
+  observation.detach()
+  expect(await record()).toMatchObject({ fires: 1, script: { state: 'done' } })
+  const log = (await readFile(join(folder(a.id), 'output.log'), 'utf8')).trimEnd().split('\n')
+  expect(log).toEqual([
+    ...Array.from({ length: 1998 }, (_, i) => String(i + 3)),
+    'FIRE after the burst',
+    'FIRE again',
+  ])
+  expect(ledgerCommits).toBeLessThan(200)
 })
 
 it('delivers FIRE once, investigates exits only in the owning agent, recovers, and escalates through Messages', async () => {
@@ -419,7 +457,7 @@ it("keeps a later chapter's scripts in their own folder, apart from the first ch
   const { home, userHome } = first
   await server?.close()
   server = undefined
-  await requestChapter(home, 'next')
+  await prepareChapterRequest(home, 'next')()
   server = await fauxServer({ ...first.options, home, userHome })
   const sub = await create(server)
   expect(sub.id).toBe('A1')
@@ -996,4 +1034,36 @@ it('resets a script when an update changes its ask or once: re-enabled, no old f
     expect.objectContaining({ code: 'ESRCH' }),
   )
   expect(await entries(watcher, 'automations.failed')).toHaveLength(1)
+})
+
+it('resumes a script in the same round as the update that resets it, after its old state is gone', async () => {
+  // Regression: the update's delivery removed $AUTOMATION_STATE outside the per-automation process queue, so a resume
+  // in the same tool round raced the removal: its mkdir failed with ENOENT, or the removal failed with ENOTEMPTY and
+  // the watcher never got its brief. Thousands of old files keep the removal running while the resumed script starts.
+  const { app, folder } = sharedFixture()
+  const caller = await app.harness.createConversation({ ownership: { kind: 'ownerless' } }, context)
+  const invoke = (action: string, args: JsonValue) =>
+    app.extensions.invoke('automations', action, args, new AbortController().signal, caller.id)
+  const sub = (await invoke('create', { name: 'Watch', ask: 'Watch target 1' })) as Automation
+  const watcher = (await app.harness.conversation(sub.script!.conversationId, context))!
+  await failed(app, watcher.id)
+  await writeRun(
+    folder(sub.id),
+    'touch "$AUTOMATION_STATE/mine"; until [ -e go ]; do sleep 0.05; done; echo FIRE $(ls "$AUTOMATION_STATE")',
+  )
+  await Promise.all(
+    Array.from({ length: 20000 }, (_, i) => writeFile(join(folder(sub.id), `state/old-${i}`), '')),
+  )
+
+  await invoke('update', { id: sub.id, ask: 'Watch target 2' })
+  await invoke('resume', { id: sub.id })
+  await until(
+    async () =>
+      (await watcher.context(context)).entries.filter((e) => e.kind === 'automations.writing')
+        .length === 2,
+  )
+  await writeFile(join(folder(sub.id), 'go'), '')
+  const log = async () => ((await invoke('log', { id: sub.id })) as { text: string }).text
+  await until(async () => (await log()) !== '')
+  expect(await log()).toBe('FIRE mine')
 })

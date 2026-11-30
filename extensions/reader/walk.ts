@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ignoring, isAccessDenied, isMissing, isPermissionDenied } from '../../lib/errors.ts'
+import { ignoring, isAccessDenied, isMissing, isPermissionDenied } from '../../lib/errors.shared.ts'
 import { MARKDOWN } from './paths.ts'
 
 export const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'deps', '_build'])

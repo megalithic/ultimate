@@ -22,9 +22,8 @@ import {
   previewUrl,
   senderOf,
   tagOf,
-} from './items.ts'
-import type { Entry } from './items.ts'
-import { ItemFollowUp } from './points.ts'
+} from './items.web.ts'
+import type { Entry } from './items.web.ts'
 
 export function Reading(props: { entry: Entry; now: number; phone: boolean; onBack: () => void }) {
   const message = () => props.entry.message
@@ -50,7 +49,10 @@ export function Reading(props: { entry: Entry; now: number; phone: boolean; onBa
     switchConversation(conversation)
   }
   return (
-    <div class="flex min-h-0 flex-1 flex-col" data-inbox-item={message()?.id ?? props.entry.key}>
+    <div
+      class="flex min-h-0 min-w-0 flex-1 flex-col"
+      data-inbox-item={message()?.id ?? props.entry.key}
+    >
       <Show when={props.phone}>
         <div class="flex h-10 shrink-0 items-center gap-2 border-b border-border/70 px-2">
           <Button
@@ -145,24 +147,7 @@ export function Reading(props: { entry: Entry; now: number; phone: boolean; onBa
             </Show>
           </div>
           <div class={props.phone ? 'mt-5' : 'mt-6'}>
-            <Show
-              when={message()}
-              fallback={
-                <>
-                  {props.entry.item?.pane}
-                  <Show when={props.entry.item?.conversation !== undefined && props.entry.item}>
-                    {(item) => (
-                      <div
-                        class="mbs-8 flex flex-col gap-2 border-t border-border/60 pbs-5 empty:hidden"
-                        data-item-follow-up
-                      >
-                        <Provided input={item()} point={ItemFollowUp} />
-                      </div>
-                    )}
-                  </Show>
-                </>
-              }
-            >
+            <Show when={message()} fallback={props.entry.item?.pane}>
               {(question) => (
                 <div class="overflow-hidden rounded-lg border border-border/70 bg-card/60">
                   <Provided input={{ message: question() }} point={MessageExtras} />

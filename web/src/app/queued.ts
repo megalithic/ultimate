@@ -42,17 +42,28 @@ export function previewParts(
 
 export const atFirstLine = (value: string, caret: number) => !value.slice(0, caret).includes('\n')
 
+const loginOf = (item: InboxItem) => {
+  const data = item.mode !== 'write' && item.entry?.kind === 'pi.user' ? item.entry.data : undefined
+  return data && typeof data === 'object' && !Array.isArray(data) && typeof data.login === 'string'
+    ? data.login
+    : undefined
+}
+
+export const isUserPrompt = (item: InboxItem, login?: string) =>
+  item.mode !== 'write' &&
+  (item.entry === undefined || item.entry.kind === 'pi.user') &&
+  loginOf(item) === login
+
 const takenByRunBeforeWithdrawal = (failure: unknown) =>
   failure instanceof HttpError && failure.status === 409
-
-const typedNotDelivered = (item: InboxItem) => item.mode !== 'write' && item.entry === undefined
 
 export async function withdrawQueuedSteer(
   api: QueueApi,
   conversationId: ConversationId,
   items: readonly InboxItem[],
+  login?: string,
 ): Promise<QueuedInput | undefined> {
-  const previous = items.findLast((item) => item.mode === 'steer' && typedNotDelivered(item))
+  const previous = items.findLast((item) => item.mode === 'steer' && isUserPrompt(item, login))
   if (!previous) return undefined
   try {
     await api.cancelSubmission(previous.id, conversationId)
@@ -72,13 +83,13 @@ export async function recallQueued(
   api: QueueApi,
   conversationId: ConversationId,
   items: readonly InboxItem[],
+  login?: string,
 ): Promise<QueuedInput[]> {
-  const steersBeforeFollowUps = [
-    ...items.filter((item) => item.mode === 'steer' && typedNotDelivered(item)),
-    ...items.filter((item) => item.mode === 'followUp' && typedNotDelivered(item)),
-  ]
+  const prompts = items.filter((item) => isUserPrompt(item, login))
+  const mode = prompts.some((item) => item.mode === 'steer') ? 'steer' : 'followUp'
+  const oneQueue = prompts.filter((item) => item.mode === mode)
   const recovered = await Promise.all(
-    steersBeforeFollowUps.map(async (item) => {
+    oneQueue.map(async (item) => {
       try {
         await api.cancelSubmission(item.id, conversationId)
       } catch (failure) {

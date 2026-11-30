@@ -1,10 +1,17 @@
 /** Projects in the browser: the Ultimate instances running on this machine, for the rail. Browser-safe. */
 import { actionRef } from '../../shared/extension-api.ts'
 
-/** One running instance: its project's name, its loopback URL, and its live state when it answered. */
+/**
+ * One running instance: its project's name, its URL, and its live state when it answered. On this machine the URL is
+ * loopback; on another machine (`machine`) it is that instance's tailnet address.
+ */
 export type RunningProject = {
   name: string
   url: string
+  /** The machine it runs on, as `remotes` in user settings names it; absent on this machine. */
+  machine?: string
+  /** Its machine did not answer: listed from `remotes`, without live state. */
+  offline?: boolean
   /** The instance this page shows. */
   current: boolean
   /**
@@ -16,6 +23,16 @@ export type RunningProject = {
   busy?: number
   /** Messages waiting on the user's answer; absent when its `status` did not answer. */
   questions?: number
+  /** Top-level conversations neither concluded nor running a turn; absent when its `status` did not answer or lacks it. */
+  idle?: number
+  /** Runs Watchdog reported failed in the last hour; absent while Watchdog is off there. */
+  failed?: number
+  /** Model providers whose login is failing; absent while Health is off there. */
+  failingProviders?: string[]
+  /** Commits on origin its clone lacks; absent while Update is off there. */
+  behind?: number
+  /** Extensions whose server facet failed to load. */
+  brokenExtensions?: number
   /** Its HTTPS port on the tailnet, when Tailscale registered one: where a page opened over the tailnet reaches it. */
   tailnetPort?: number
   /** It is the hub: its folder is `fleet.primary` in user settings. */
@@ -34,21 +51,14 @@ export type StoppedProject = {
   hub?: true
 }
 
-/** An instance on another machine, named in `remotes` in user settings, with its live state when it answered. */
-export type RemoteProject = {
-  machine: string
-  name: string
-  /** Its address from `remotes`, an `http(s):` URL without a trailing slash. */
-  url: string
-  busy?: number
-  questions?: number
-}
-
-/** No arguments → every running instance on this machine, this one included, in project order. */
-export const ListAction = actionRef<null, RunningProject[]>('projects', 'list')
-
-/** No arguments → the instances `remotes` names on other machines, in settings order; this machine's own entries are left out. */
-export const RemotesAction = actionRef<null, RemoteProject[]>('projects', 'remotes')
+/**
+ * No arguments → every running instance on this machine, this one included, in project order, then those of each
+ * machine in `remotes`, in its order. `{ local: true }` → this machine's only: what another machine asks.
+ */
+export const ListAction = actionRef<{ local?: boolean } | null, RunningProject[]>(
+  'projects',
+  'list',
+)
 
 /** No arguments → every stopped project not forgotten since it last opened, most recently active first. */
 export const StoppedAction = actionRef<null, StoppedProject[]>('projects', 'stopped')

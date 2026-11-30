@@ -17,30 +17,38 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible.solid.tsx'
 import {
+  Provided,
   ROOT,
   api,
   cn,
   formatDuration,
+  formatTime,
+  keepLast,
   switchConversation,
   useConversationId,
   useConnection,
   useConversations,
   useDocOf,
+  useAction,
   useNow,
   useTasks,
   useUiState,
 } from '@/sdk/solid'
 import type { ActionRef } from '../../shared/extension-api.ts'
 import { OverviewDoc } from '../conversations/refs.ts'
-import { FeatureTag, hiddenConversationIds } from '../conversations/ui.solid.tsx'
+import {
+  ConversationTaskChip,
+  FeatureTag,
+  hiddenConversationIds,
+} from '../conversations/ui.solid.tsx'
 import { MessagesDoc } from '../messages/refs.ts'
 import { Address } from '../messages/ui.solid.tsx'
-import { TaskChip, useTaskOf } from '../plan/ui.solid.tsx'
 import { WorkspacesDoc } from '../workspaces/refs.ts'
-import { groups, meaning } from './kinds.ts'
-import { DescribeAction, StartedAction } from './refs.ts'
-import { buildVisibleTaskTree, places, rawTitle, status, top } from './tree.ts'
-import type { Place, TaskIcon } from './tree.ts'
+import { groups, meaning } from './kinds.web.ts'
+import { DescribeAction, RecentAction, StartedAction } from './refs.ts'
+import type { RecentCall } from './refs.ts'
+import { buildVisibleTaskTree, places, rawTitle, status, top } from './tree.web.ts'
+import type { Place, TaskIcon } from './tree.web.ts'
 
 const LONG_RUNNING_WARNING_MS = 10 * 60_000
 
@@ -280,7 +288,6 @@ function TaskRow(props: { task: TaskGraphNode; tree: TaskTree; place: Place }) {
 
 function ConversationRow(props: { id: ConversationId; tree: TaskTree; place: Place }) {
   const current = useConversationId()
-  const link = useTaskOf(() => props.id)
   const shown = () => current() === props.id
   const summary = () => props.tree.tree().summaries.get(props.id)
   const title = () => summary()?.title || summary()?.label || 'Untitled conversation'
@@ -323,7 +330,13 @@ function ConversationRow(props: { id: ConversationId; tree: TaskTree; place: Pla
             </span>
           </span>
         </Button>
-        <Show when={link()}>{(task) => <TaskChip class="ml-1.5 self-center" task={task()} />}</Show>
+        <span class="contents [&>button]:ml-1.5 [&>button]:self-center">
+          <Provided
+            input={{ conversation: props.id, on: `task row #${props.id}` }}
+            last
+            point={ConversationTaskChip}
+          />
+        </span>
       </div>
       <For each={tasks()} keyed={(task) => task.id}>
         {(task, index) => <TaskRow task={task()} tree={props.tree} place={below()[index()]} />}
@@ -367,6 +380,82 @@ function Background(props: { tasks: TaskGraphNode[]; tree: TaskTree }) {
       <TaskRows tasks={sections().attention} tree={props.tree} />
       <CollapsibleContent>
         <TaskRows tasks={sections().folded} tree={props.tree} />
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+const RECENT_POLL_MS = 3000
+
+function RecentRow(props: { call: RecentCall }) {
+  const conversation = () => props.call.conversation
+  return (
+    <li
+      class="flex min-w-0 items-center gap-1.5 px-3 py-1 font-mono text-[11.5px]"
+      data-recent-call={props.call.id}
+      title={props.call.error ?? `${props.call.kind} ${props.call.name}`}
+    >
+      <span class="shrink-0 text-[10.5px] text-muted-foreground/70 tabular-nums">
+        {formatTime(props.call.at, true)}
+      </span>
+      <span class={cn('min-w-0 truncate', props.call.ok ? 'text-foreground/90' : 'text-error')}>
+        {props.call.name}
+      </span>
+      <Show when={props.call.times}>
+        {(times) => <span class="shrink-0 text-muted-foreground/60">×{times()}</span>}
+      </Show>
+      <span class="flex-1" />
+      <Show when={conversation() !== undefined && conversation() !== ROOT && conversation()}>
+        {(id) => (
+          <Button
+            aria-label={`Open conversation #${id()} of call ${props.call.name}`}
+            class="shrink-0 text-[10.5px] font-normal text-muted-foreground hover:text-foreground"
+            onClick={() => switchConversation(id())}
+            size={null}
+            variant={null}
+          >
+            #{id()}
+          </Button>
+        )}
+      </Show>
+      <span class="w-12 shrink-0 text-right text-[10.5px] text-muted-foreground/70 tabular-nums">
+        {formatDuration(props.call.ms)}
+      </span>
+    </li>
+  )
+}
+
+function Recent() {
+  const [open, setOpen] = useUiState('ext.tasks.recent', false)
+  const recent = useAction(RecentAction, null, {
+    conversation: ROOT,
+    onError: keepLast,
+    every: () => (open() ? RECENT_POLL_MS : undefined),
+  })
+  return (
+    <Collapsible bind={[open, setOpen]}>
+      <CollapsibleTrigger
+        aria-label="Recent calls"
+        class="group/recent flex w-full items-center gap-1.5 px-3 pt-3 pb-1 section-label hover:text-foreground"
+      >
+        <ChevronRight class="size-3 transition-transform group-data-open/recent:rotate-90" />
+        Recent
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <Show
+          when={recent.data()?.length}
+          fallback={
+            <p class="px-3 py-1 font-mono text-[11.5px] text-muted-foreground/70">
+              {recent.loading() ? 'loading…' : 'no calls recorded'}
+            </p>
+          }
+        >
+          <ul data-recent>
+            <For each={recent.data()} keyed={(call) => call.id}>
+              {(call) => <RecentRow call={call()} />}
+            </For>
+          </ul>
+        </Show>
       </CollapsibleContent>
     </Collapsible>
   )
@@ -428,6 +517,7 @@ export function TasksPanel() {
           idle · no live tasks
         </div>
       </Show>
+      <Recent />
     </div>
   )
 }

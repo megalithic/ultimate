@@ -40,6 +40,12 @@ for (const folder of folders)
     console.error(`${folder} is not an extension folder (no web.solid.tsx or server.ts).`)
     process.exit(2)
   }
+const names = folders.map((folder) => basename(folder))
+const twice = names.find((name, index) => names.indexOf(name) !== index)
+if (twice) {
+  console.error(`Two folders are named ${twice}: only one of them loads; check them one at a time.`)
+  process.exit(2)
+}
 
 const letTscExitBeforeRemovingTemp = () => {}
 process.on('SIGINT', letTscExitBeforeRemovingTemp)
@@ -49,27 +55,24 @@ let status = 1
 try {
   symlinkSync(join(clone, 'node_modules'), join(temp, 'node_modules'))
   mkdirSync(join(temp, 'ext'))
-  const links = folders.map((folder, index) => {
-    const link = `ext/${index}-${basename(folder)}`
+  const links = folders.map((folder) => {
+    const link = `ext/${basename(folder)}`
     symlinkSync(folder, join(temp, link))
     return { link, folder }
   })
-  const web = JSON.parse(readFileSync(join(clone, 'tsconfig.web.json'), 'utf8'))
-  const cloneWebAndBundlerOptions = web.compilerOptions
+  const cloneOptions = JSON.parse(
+    readFileSync(join(clone, 'tsconfig.json'), 'utf8'),
+  ).compilerOptions
   writeFileSync(
     join(temp, 'tsconfig.json'),
     JSON.stringify({
       compilerOptions: {
-        ...cloneWebAndBundlerOptions,
-        composite: false,
-        emitDeclarationOnly: false,
-        outDir: undefined,
-        noEmit: true,
-        types: [...cloneWebAndBundlerOptions.types, 'node'],
+        ...cloneOptions,
         paths: Object.fromEntries(
-          Object.entries(cloneWebAndBundlerOptions.paths as Record<string, string[]>).map(
-            ([alias, targets]) => [alias, targets.map((target) => join(clone, target))],
-          ),
+          Object.entries(cloneOptions.paths as Record<string, string[]>).map(([alias, targets]) => [
+            alias,
+            targets.map((target) => join(clone, target)),
+          ]),
         ),
       },
       include: ['ext/*/web.solid.tsx', 'ext/*/server.ts'],
@@ -80,7 +83,7 @@ try {
     encoding: 'utf8',
   })
   let output = (tsc.stdout + tsc.stderr).replaceAll(temp + '/', '')
-  for (const { link, folder } of links) output = output.replaceAll(link, folder)
+  for (const { link, folder } of links) output = output.replaceAll(`${link}/`, `${folder}/`)
   process.stdout.write(output)
   status = tsc.status ?? 1
   if (status === 0) console.log(`${folders.length} extension(s) type-check.`)

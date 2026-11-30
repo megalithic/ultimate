@@ -1,6 +1,6 @@
 import { FileTextIcon } from '@lucide/solid'
 import { For, Show } from 'solid-js'
-import { imagesOf } from '../../lib/entries.ts'
+import { imagesOf } from '../../lib/entries.shared.ts'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { Fold } from '@/sdk/solid'
 import type { SolidEntryProps } from '@/sdk/solid'

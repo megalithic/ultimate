@@ -4,10 +4,10 @@ import type { JSX } from '@solidjs/web'
 import { For, Show, createMemo } from 'solid-js'
 import { MessageActions, UserText, ROOT, cn, useDocOf } from '@/sdk/solid'
 import { AgentMark, AgentTitle } from '../conversations/ui.solid.tsx'
-import { accentOf } from './accent.ts'
+import { accentOf } from './accent.web.ts'
 import { Address } from './address.solid.tsx'
 import { Body, Navigate, openMessage, Stamp, useAccentOf } from './card-parts.solid.tsx'
-import { sentStatus } from './data.ts'
+import { sentStatus } from './data.web.ts'
 import { MessageImages } from './message-images.solid.tsx'
 import { MessagesDoc } from './refs.ts'
 import type { Message } from './refs.ts'
@@ -190,6 +190,7 @@ function AttachedAnswer(props: { answer: Message; dismissal: boolean }) {
       </div>
       <Show when={!dismissed() || via()}>
         <UserText
+          at={props.answer.at}
           class="mt-1.5 rounded-md border border-border/70 bg-secondary/60 px-3 py-2 text-[13px] leading-relaxed"
           text={props.answer.text}
         />

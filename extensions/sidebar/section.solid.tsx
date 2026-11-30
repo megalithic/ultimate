@@ -13,19 +13,28 @@ import { useSidebarState } from './state.solid.tsx'
 export function Section(props: {
   id: string
   label: string
+  name?: string
   count: number
   action?: JSX.Element
+  folded?: boolean
+  badge?: JSX.Element
   children: JSX.Element
 }) {
   const [closed, setClosed] = useSidebarState<string[]>('closedSections', [])
-  const open = () => !closed().includes(props.id)
+  const [opened, setOpened] = useSidebarState<string[]>('openedSections', [])
+  const open = () => (props.folded ? opened().includes(props.id) : !closed().includes(props.id))
+  const keep = (list: string[], id: string, listed: boolean) => [
+    ...list.filter((key) => key !== id),
+    ...(listed ? [id] : []),
+  ]
   return (
     <Collapsible
       bind={[
         open,
         (next) => {
           const id = props.id
-          setClosed((previous) => [...previous.filter((key) => key !== id), ...(next ? [] : [id])])
+          if (props.folded) setOpened((previous) => keep(previous, id, next))
+          else setClosed((previous) => keep(previous, id, !next))
         },
       ]}
       class="flex flex-col gap-0.5"
@@ -33,13 +42,14 @@ export function Section(props: {
     >
       <div class="mx-2 flex items-center">
         <CollapsibleTrigger
-          aria-label={props.label}
+          aria-label={props.name ?? props.label}
           class="group/section flex h-7 flex-1 items-center gap-1 rounded-md px-1 section-label outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
           data-ui="sidebar-section-header"
         >
           <ChevronRight class="size-3 transition-transform group-data-open/section:rotate-90" />
           {props.label}
           <span class="text-muted-foreground/60 tabular-nums">{props.count}</span>
+          {props.badge}
         </CollapsibleTrigger>
         <Show when={open()}>{props.action}</Show>
       </div>
