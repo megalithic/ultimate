@@ -3,8 +3,8 @@ import { createSignal, flush } from 'solid-js'
 import { expect, it } from 'vitest'
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
-import { readDrafts } from '../../comments.ts'
-import type { Change, DraftStorage } from '../../comments.ts'
+import { readDrafts } from '../../comments.web.ts'
+import type { Change, DraftStorage } from '../../comments.web.ts'
 import { DecisionBlock } from '../../decision.solid.tsx'
 
 const agent = createAgent()

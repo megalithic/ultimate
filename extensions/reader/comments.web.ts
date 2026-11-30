@@ -1,4 +1,4 @@
-import { place } from './blocks.ts'
+import { place } from './blocks.shared.ts'
 
 export const limits = {
   comments: 50,

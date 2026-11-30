@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import type { ActionRef } from '../../../../shared/extension-api.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
-import { localLinks } from '../../blocks.ts'
+import { localLinks } from '../../blocks.shared.ts'
 import { PathImage } from '../../image.solid.tsx'
 import { InReadFile } from '../../link.solid.tsx'
 

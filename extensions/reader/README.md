@@ -17,11 +17,11 @@ The header's **Export** menu offers **HTML**, **PDF**, and **Markdown bundle**. 
   hardening blocks a plain relative href before any renderer sees it, so from chat only code spans and absolute-path
   links open.
 - **Inside a read file**: relative links are rewritten to the file's real absolute folder before rendering
-  (`blocks.ts` `localLinks`, on the parsed Markdown, so code spans and fences stay as written). A link to a markdown
+  (`blocks.shared.ts` `localLinks`, on the parsed Markdown, so code spans and fences stay as written). A link to a markdown
   file opens it in the same root, never a copy at the same relative path in another checkout; a local link to
   anything else shows as text.
 - **From a card**: the `file:line` chips of a review sent from the reader show the relative path and reopen the
-  absolute file named in the review's spec at that line (`blocks.ts` `chipTarget`).
+  absolute file named in the review's spec at that line (`blocks.shared.ts` `chipTarget`).
 - **⌘K "Read markdown file…"**: markdown files in the checkout or non-git folder, newest first, or a typed path.
 - **Address**: `/?read=<path>[&line=N]`, and the address carries `?read=` while Read is on screen.
   `events.emit('reader:open', { path, line? })` does the same from code (`openReader` in `link.solid.tsx`). The file
@@ -76,7 +76,7 @@ blocks, numbered across the review so each screenshot stays tied to its comment.
 a missing image is noted when sending.
 
 Select text in one or more blocks and press **Comment** (in the margin beside the selection, or a pill at the bottom on
-narrow screens). The comment covers the source lines the selection spans (`blocks.ts` `selectedLines`); its excerpt is
+narrow screens). The comment covers the source lines the selection spans (`blocks.shared.ts` `selectedLines`); its excerpt is
 the selected text, capped like Review's (40 lines, 8 KB). **Add comment** (⌘↵) pins a draft under the block, editable
 and deletable; **Cancel** or Escape closes the composer. While a comment is being written, Comment and the other
 comments' Edit are off, saying to save or cancel it first.

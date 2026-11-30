@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute, posix, resolve } from 'node:path'
-import { imagePath, imageRefs, isLocalHref } from './blocks.ts'
+import { imagePath, imageRefs, isLocalHref } from './blocks.shared.ts'
 import { readImage, readResolved, resolveMarkdown } from './paths.ts'
 import type { GrantAccess } from './paths.ts'
 import { zip } from './zip.ts'

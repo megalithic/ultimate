@@ -2,10 +2,10 @@ import { createMemo, createSignal, For, Show } from 'solid-js'
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { cn } from '@/sdk/solid'
-import { decisionsOf, decisionText, place } from './blocks.ts'
-import type { Block, Decision, DecisionOption } from './blocks.ts'
-import { dropComment, putComment } from './comments.ts'
-import type { Change, Drafts } from './comments.ts'
+import { decisionsOf, decisionText, place } from './blocks.shared.ts'
+import type { Block, Decision, DecisionOption } from './blocks.shared.ts'
+import { dropComment, putComment } from './comments.web.ts'
+import type { Change, Drafts } from './comments.web.ts'
 
 export function DecisionCard(props: {
   decision: Decision

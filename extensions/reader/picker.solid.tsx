@@ -22,8 +22,8 @@ import {
   useDialog,
   useNow,
 } from '@/sdk/solid'
-import { folderOf, markdownTarget } from './blocks.ts'
-import type { Target } from './blocks.ts'
+import { folderOf, markdownTarget } from './blocks.shared.ts'
+import type { Target } from './blocks.shared.ts'
 import { openReader } from './link.solid.tsx'
 import { FilesAction } from './refs.ts'
 

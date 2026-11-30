@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/dropdown-menu.solid.tsx'
 import { api, errorMessage, notify } from '@/sdk/solid'
 import { BundleAction } from './refs.ts'
-import { download, exportFooter, exportHtml, pageCss } from './export.ts'
+import { download, exportFooter, exportHtml, pageCss } from './export.web.ts'
 import type { ReadFile } from './refs.ts'
 import './export.css'
 

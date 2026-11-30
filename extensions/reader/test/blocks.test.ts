@@ -15,7 +15,7 @@ import {
   selectedLines,
   sectionsOf,
   shownText,
-} from '../blocks.ts'
+} from '../blocks.shared.ts'
 
 const split = (markdown: string) => blockSplitterKeepingFinishedBlocks()(markdown)
 const whole = (markdown: string) => [markdown]

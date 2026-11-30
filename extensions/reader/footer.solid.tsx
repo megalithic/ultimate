@@ -18,8 +18,8 @@ import {
 } from '@/components/ui/dropdown-menu.solid.tsx'
 import { cn, ROOT, showSurface, switchConversation, useConversations, useDocOf } from '@/sdk/solid'
 import { StandingDoc } from '../subagents/refs.ts'
-import { limits, sendProblem } from './comments.ts'
-import type { Drafts } from './comments.ts'
+import { limits, sendProblem } from './comments.web.ts'
+import type { Drafts } from './comments.web.ts'
 
 export function Footer(props: {
   drafts: Drafts

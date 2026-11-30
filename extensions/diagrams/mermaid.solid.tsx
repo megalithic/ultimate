@@ -1,7 +1,7 @@
 import { render } from 'lovely-mermaid'
 import { createEffect, createMemo, createSignal, onSettled, Show } from 'solid-js'
 import type { CodeBlockRenderer } from '@/sdk/solid'
-import { sanitizeSvg } from './sanitize.ts'
+import { sanitizeSvg } from './sanitize.web.ts'
 
 function headingLabel(frame: Element) {
   for (let node: Element | null = frame; node; node = node.parentElement) {

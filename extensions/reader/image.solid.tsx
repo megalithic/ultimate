@@ -3,7 +3,7 @@ import { createContext, createSignal, Show, useContext } from 'solid-js'
 import type { Accessor } from 'solid-js'
 import { errorMessage, keepLast, ROOT, useAction } from '@/sdk/solid'
 import type { ImageRenderer } from '@/sdk/solid'
-import { imagePath, isLocalHref } from './blocks.ts'
+import { imagePath, isLocalHref } from './blocks.shared.ts'
 import { InReadFile } from './link.solid.tsx'
 import { ImageAction } from './refs.ts'
 

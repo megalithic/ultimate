@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { UltimateContext } from '../../../../web/src/sdk/types.ts'
-import { commentCommands, registerCommentSelection } from '../../shortcuts.ts'
+import { commentCommands, registerCommentSelection } from '../../shortcuts.web.ts'
 
 it('offers the comment command only in Reader with an available selection', async ({
   onTestFinished,

@@ -5,7 +5,7 @@ import { PathImage } from './image.solid.tsx'
 import { PathCode, PathLink, ReaderLink } from './link.solid.tsx'
 import { Picker, pickerDialog } from './picker.solid.tsx'
 import ReaderSurface from './surface.solid.tsx'
-import { commentCommands } from './shortcuts.ts'
+import { commentCommands } from './shortcuts.web.ts'
 
 export default defineWebExtension({
   surfaces: [

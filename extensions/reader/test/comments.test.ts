@@ -16,8 +16,8 @@ import {
   typed,
   withoutSent,
   writingSlot,
-} from '../comments.ts'
-import type { Draft, DraftStorage, Drafts, Writing } from '../comments.ts'
+} from '../comments.web.ts'
+import type { Draft, DraftStorage, Drafts, Writing } from '../comments.web.ts'
 
 const draft = (id: string, text = `comment ${id}`, start = 1): Draft => ({
   id,

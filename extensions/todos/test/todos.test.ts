@@ -43,7 +43,7 @@ it('adds to-dos by owner and refuses empty text or an unknown owner', async () =
 })
 
 it('states the text limit in the todo tool schema', () => {
-  const tool = todosExtension(createTestExtensionHost()).tools!.find(
+  const tool = todosExtension(createTestExtensionHost({})).tools!.find(
     (item) => item.name === 'todo',
   )!
   const text = (tool.parameters as { properties: Record<string, object> }).properties.text

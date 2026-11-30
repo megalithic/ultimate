@@ -4,7 +4,7 @@ import { settle } from '@ui-sdk/core/testing'
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import { ExportMenu } from '../../export.solid.tsx'
-import { exportHtml } from '../../export.ts'
+import { exportHtml } from '../../export.web.ts'
 
 it('names each export menu item distinctly', async () => {
   const view = renderSolid(() => (

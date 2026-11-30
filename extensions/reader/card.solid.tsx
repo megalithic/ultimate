@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button.solid.tsx'
 import { Fold } from '@/sdk/solid'
 import type { SolidEntryProps } from '@/sdk/solid'
 import type { ReviewComment, ReviewComments } from '../review/types.ts'
-import { chipTarget, isReadReview } from './blocks.ts'
+import { chipTarget, isReadReview } from './blocks.shared.ts'
 import { openReader } from './link.solid.tsx'
 
 const linesOf = (comment: { start: number; end: number }) =>

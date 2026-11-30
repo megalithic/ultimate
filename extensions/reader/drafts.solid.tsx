@@ -1,8 +1,8 @@
 import { createMemo } from 'solid-js'
 import type { Accessor } from 'solid-js'
 import { useExternal } from '@/sdk/solid'
-import { draftsSignature, readDrafts } from './comments.ts'
-import type { Change } from './comments.ts'
+import { draftsSignature, readDrafts } from './comments.web.ts'
+import type { Change } from './comments.web.ts'
 
 const TAB_KEY = 'ultimate.reader.tab'
 let tab = sessionStorage.getItem(TAB_KEY) ?? crypto.randomUUID()

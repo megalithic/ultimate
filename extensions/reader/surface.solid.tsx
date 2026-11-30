@@ -50,8 +50,8 @@ import {
   provenanceOf,
   readSpec,
   selectedLines,
-} from './blocks.ts'
-import type { Block, Placed } from './blocks.ts'
+} from './blocks.shared.ts'
+import type { Block, Placed } from './blocks.shared.ts'
 import { Composer, DraftCard } from './comment.solid.tsx'
 import {
   added,
@@ -68,12 +68,12 @@ import {
   typed,
   withoutSent,
   writingSlot,
-} from './comments.ts'
-import type { Change, Draft, Drafts, Writing } from './comments.ts'
+} from './comments.web.ts'
+import type { Change, Draft, Drafts, Writing } from './comments.web.ts'
 import { notifyDrafts, tabId, useDrafts } from './drafts.solid.tsx'
 import { DecisionBlock } from './decision.solid.tsx'
 import { ExportMenu } from './export.solid.tsx'
-import { exportFooter } from './export.ts'
+import { exportFooter } from './export.web.ts'
 import { Footer, SentBar } from './footer.solid.tsx'
 import { FolderSidebar } from './folder.solid.tsx'
 import { ImageConversation } from './image.solid.tsx'
@@ -81,7 +81,7 @@ import { InReadFile, reachedLine, useLineTarget, usePath } from './link.solid.ts
 import { pickerDialog } from './picker.solid.tsx'
 import { ReadAction, ThreadAction, ThreadsDoc } from './refs.ts'
 import type { ReadFile, Thread } from './refs.ts'
-import { registerCommentSelection } from './shortcuts.ts'
+import { registerCommentSelection } from './shortcuts.web.ts'
 
 type SendOutcome = { conversation: ConversationId; cleared: boolean } | { error: string }
 type Sent = { file: string; outcome: SendOutcome }

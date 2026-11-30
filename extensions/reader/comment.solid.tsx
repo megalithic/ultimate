@@ -7,9 +7,9 @@ import { Textarea } from '@/components/ui/input.solid.tsx'
 import { api, cn, errorMessage, writerNow, writingAs } from '@/sdk/solid'
 import { imageMimeTypes, maxImages } from '../../shared/protocol.ts'
 import { UploadAction } from '../attachments/refs.ts'
-import type { CommentImage } from './comments.ts'
+import type { CommentImage } from './comments.web.ts'
 import { prepareImage } from './images.solid.tsx'
-import { limits } from './comments.ts'
+import { limits } from './comments.web.ts'
 
 type Lines = { start: number; end: number }
 

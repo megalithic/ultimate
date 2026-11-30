@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
-import { sanitizeSvg } from '../sanitize.ts'
+import { sanitizeSvg } from '../sanitize.web.ts'
 
 it('keeps drawing markup and local references but removes executable and external content', () => {
   const svg = sanitizeSvg(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">

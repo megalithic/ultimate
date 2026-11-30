@@ -12,8 +12,8 @@ import {
 } from '@/sdk/solid'
 import type { InlineCodeRenderer, LinkRenderer } from '@/sdk/solid'
 import { cell } from '../../lib/cell.web.ts'
-import { hrefTarget, isLocalHref, markdownTarget } from './blocks.ts'
-import type { Target } from './blocks.ts'
+import { hrefTarget, isLocalHref, markdownTarget } from './blocks.shared.ts'
+import type { Target } from './blocks.shared.ts'
 
 export const InReadFile = createContext(false)
 
