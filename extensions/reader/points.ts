@@ -1,6 +1,6 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { definePoint } from '../../web/src/sdk/types.ts'
-import type { Thread } from './refs.ts'
+import type { DocumentSummary, Thread } from './refs.ts'
 
 export type ReaderDocument = {
   key: string
@@ -23,28 +23,61 @@ export type ListedDocument = {
   call?: string
   at: number
   thread?: ConversationId
+  absolute?: string
+  mtime?: number
 }
 
+export const DOCUMENTS_LIMIT = 200
+
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
+export function documentPaths(offered: readonly ReaderDocument[], threads: Record<string, Thread>) {
+  const paths = [
+    ...offered.toSorted((a, b) => b.at - a.at).map((document) => document.path),
+    ...Object.keys(threads),
+  ]
+  const unique = [...new Set(paths)]
+  return {
+    paths: unique.slice(0, DOCUMENTS_LIMIT),
+    more: Math.max(0, unique.length - DOCUMENTS_LIMIT),
+  }
+}
 
 export function listDocuments(
   offered: readonly ReaderDocument[],
   threads: Record<string, Thread>,
+  summaries: readonly DocumentSummary[] | undefined,
 ): ListedDocument[] {
-  const byPath = new Map<string, ListedDocument>()
-  for (const document of offered) byPath.set(document.path, { ...document })
-  for (const [absolute, thread] of Object.entries(threads)) {
-    const known = byPath.get(absolute)
-    if (known) known.thread = thread.id
-    else
-      byPath.set(absolute, {
-        key: `thread:${absolute}`,
-        path: absolute,
-        title: nameOf(absolute),
-        conversation: thread.from,
-        at: 0,
-        thread: thread.id,
-      })
+  const summary = new Map(summaries?.map((file) => [file.path, file]))
+  const wanted = new Set(documentPaths(offered, threads).paths)
+  const byFile = new Map<string, ListedDocument>()
+  const add = (document: ListedDocument) => {
+    if (!wanted.has(document.path)) return
+    const found = summary.get(document.path)
+    const readable = found?.readable ? found : undefined
+    const identity = readable?.absolute ?? document.path
+    const known = byFile.get(identity)
+    if (known) {
+      known.thread ??= document.thread
+      return
+    }
+    byFile.set(identity, {
+      ...document,
+      title: readable?.title ?? document.title,
+      description: document.description ?? readable?.description,
+      ...(readable && { absolute: readable.absolute, mtime: readable.mtime }),
+    })
   }
-  return [...byPath.values()].toSorted((a, b) => b.at - a.at)
+  for (const document of offered.toSorted((a, b) => b.at - a.at)) add({ ...document })
+  for (const [absolute, thread] of Object.entries(threads))
+    add({
+      key: `thread:${absolute}`,
+      path: absolute,
+      title: nameOf(absolute),
+      conversation: thread.from,
+      at: 0,
+      thread: thread.id,
+    })
+  const recency = (document: ListedDocument) => Math.max(document.at, document.mtime ?? 0)
+  return [...byFile.values()].toSorted((a, b) => recency(b) - recency(a))
 }
