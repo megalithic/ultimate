@@ -23,7 +23,8 @@ export type ReaderFiles = {
 export type ReaderFolder = {
   root: string
   folder: string
-  files: { name: string; path: string }[]
+  /** `title` and `description` come from the file's first 4 KB (`summaryOf`), when it has them. */
+  files: { name: string; path: string; title?: string; description?: string }[]
   folders: { name: string; path: string }[]
   truncated: boolean
 }
@@ -35,6 +36,27 @@ export const FolderAction = actionRef<
   },
   ReaderFolder
 >('reader', 'folder')
+
+/** One path's summary: a readable one gives its real path, mtime and the title and description of its first 4 KB. */
+export type DocumentSummary =
+  | {
+      path: string
+      readable: true
+      absolute: string
+      title?: string
+      description?: string
+      mtime: number
+    }
+  | { path: string; readable: false }
+
+/**
+ * User only: `{ paths }` (at most 200) → for each path Reader may read, its real absolute path and `summaryOf` its
+ * first 4 KB; paths it may not read come back with `readable: false` and nothing else.
+ */
+export const SummariesAction = actionRef<
+  { paths: string[]; conversation?: ConversationId },
+  { files: DocumentSummary[] }
+>('reader', 'summaries')
 
 /** User only: explicitly grant one real absolute markdown file outside the project; expands `~/`. */
 export const GrantAction = actionRef<{ path: string }, { absolute: string }>('reader', 'grant')

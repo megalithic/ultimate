@@ -1,6 +1,7 @@
 import { readdir, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
-import { inside, MARKDOWN, real, resolveMarkdown } from './paths.ts'
+import { summaryOf } from './blocks.shared.ts'
+import { inside, MARKDOWN, readHead, real, resolveMarkdown } from './paths.ts'
 import type { GrantAccess } from './paths.ts'
 import type { ReaderFolder } from './refs.ts'
 import { SKIP } from './walk.ts'
@@ -57,10 +58,16 @@ export async function readFolder(
     else if (entry.isFile() && MARKDOWN.test(entry.name)) files.push(item)
   }
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+  const described = await Promise.all(
+    files.map(async (file) => {
+      const head = await readHead(join(absolute, file.name))
+      return head === undefined ? file : { ...file, ...summaryOf(head) }
+    }),
+  )
   return {
     root,
     folder: relative(root, absolute),
-    files: files.toSorted(byName),
+    files: described.toSorted(byName),
     folders: folders.toSorted(byName),
     truncated: entries.length > 500,
   }

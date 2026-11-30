@@ -2,8 +2,10 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 import {
   FileTextIcon,
   FolderOpenIcon,
+  ListIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
+  ShieldCheckIcon,
 } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from 'solid-js'
@@ -72,6 +74,7 @@ import {
 import type { Change, Draft, Drafts, Writing } from './comments.web.ts'
 import { notifyDrafts, tabId, useDrafts } from './drafts.solid.tsx'
 import { DecisionBlock } from './decision.solid.tsx'
+import { Documents } from './documents.solid.tsx'
 import { ExportMenu } from './export.solid.tsx'
 import { exportFooter } from './export.web.ts'
 import { Footer, SentBar } from './footer.solid.tsx'
@@ -79,7 +82,7 @@ import { FolderSidebar } from './folder.solid.tsx'
 import { ImageConversation } from './image.solid.tsx'
 import { InReadFile, reachedLine, useLineTarget, usePath } from './link.solid.tsx'
 import { pickerDialog } from './picker.solid.tsx'
-import { ReadAction, ThreadAction, ThreadsDoc } from './refs.ts'
+import { GrantAction, ReadAction, ThreadAction, ThreadsDoc } from './refs.ts'
 import type { ReadFile, Thread } from './refs.ts'
 import { registerCommentSelection } from './shortcuts.web.ts'
 
@@ -192,6 +195,41 @@ function PickButton(props: { label: string; variant?: 'ghost' | 'outline' }) {
   )
 }
 
+const grantable = (path: string, error: unknown) =>
+  /^(?:\/|~\/)/.test(path.trim()) && errorMessage(error).endsWith('outside the project')
+
+function AllowButton(props: { path: string; onAllowed: () => void }) {
+  const [busy, setBusy] = createSignal(false)
+  const [failed, setFailed] = createSignal('')
+  const allow = async () => {
+    setBusy(true)
+    setFailed('')
+    try {
+      await api.action(GrantAction, { path: props.path })
+      props.onAllowed()
+    } catch (error) {
+      setFailed(errorMessage(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Button
+        aria-label={`Allow Reader to read ${props.path} and open it`}
+        disabled={busy()}
+        onClick={allow}
+        size="xs"
+        title="Allow Reader to read this one file for 30 days, then open it"
+      >
+        <ShieldCheckIcon />
+        Allow and open
+      </Button>
+      <Show when={failed()}>{(message) => <span class="text-error">{message()}</span>}</Show>
+    </>
+  )
+}
+
 function Notice(props: { children: JSX.Element }) {
   return (
     <div class="flex flex-1 flex-col items-center gap-3 px-6 py-16 text-center font-mono text-[11.5px] text-muted-foreground/80">
@@ -203,6 +241,7 @@ function Notice(props: { children: JSX.Element }) {
 function NoFile() {
   return (
     <Notice>
+      <Documents />
       <FileTextIcon class="size-5 text-muted-foreground/60" />
       <span>Open a markdown file to read it here and comment on it.</span>
       <PickButton label="Pick a file…" />
@@ -372,6 +411,9 @@ function Opened(props: ReaderProps & { phone: boolean }) {
               {(error) => (
                 <Notice>
                   <span class="text-error">{errorMessage(error())}</span>
+                  <Show when={grantable(props.path, error())}>
+                    <AllowButton path={props.path} onAllowed={() => void file.refetch()} />
+                  </Show>
                   <PickButton label="Pick another file…" />
                 </Notice>
               )}
@@ -447,6 +489,16 @@ function Opened(props: ReaderProps & { phone: boolean }) {
           <Show when={data()}>
             {(current) => <ExportMenu file={current()} conversation={props.origin} />}
           </Show>
+          <Button
+            aria-label="Show Reader documents"
+            onClick={() => props.setPath('')}
+            size="xs"
+            title="Documents"
+            variant="ghost"
+          >
+            <ListIcon />
+            Documents
+          </Button>
           <PickButton label="Open…" variant="ghost" />
           <Show when={props.phone && docked()}>
             {(id) => (
@@ -821,10 +873,7 @@ function ReaderBlock(props: {
       data-reader-block={props.index}
       data-start={props.block.start}
     >
-      <div
-        class={cn('group/block relative mx-auto rounded-md', !props.block.wide && 'max-w-[41rem]')}
-        data-reader-box=""
-      >
+      <div class="group/block relative rounded-md" data-reader-box="">
         <span
           aria-hidden="true"
           class="pointer-events-none absolute top-0 right-full mr-2 font-mono text-[10.5px] leading-[1.6] text-muted-foreground/0 tabular-nums transition-colors select-none group-hover/block:text-muted-foreground/50 max-md:hidden"
@@ -863,9 +912,7 @@ function ReaderBlock(props: {
           </Show>
         </div>
       </div>
-      <div class="mx-auto max-w-[41rem]" data-reader-ui="">
-        {props.after}
-      </div>
+      <div data-reader-ui="">{props.after}</div>
     </div>
   )
 }

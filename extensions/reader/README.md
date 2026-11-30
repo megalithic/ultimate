@@ -28,14 +28,26 @@ The header's **Export** menu offers **HTML**, **PDF**, and **Markdown bundle**. 
   shown belongs to the tab: opening a file in another tab never moves this one. The last file opened is shared only
   as the starting point for a tab that has none yet.
 
+With no file open, the surface lists **Documents**: what other extensions offer through the `reader.documents` point
+(`points.ts`: `{ key, path, title, description?, conversation?, call?, at }`) plus every file with a thread, newest
+first. Each row shows its title, description, path and when it was edited; front-matter `title` and `description`, or
+the first heading and sentence, come from the user-only `summaries { paths }` action, which reads only the first
+4 KB of each path Reader may already read. Clicking a row opens it, granting it first when it is not yet readable.
+The `#id` button shows the conversation it came from and, when `call` names the tool call that offered it, reveals that
+entry (`messages:open`); a threaded file also links its thread. The header's **Documents** button returns to the list.
+The dotfiles `inbox-items` extension offers its open `.md` artifacts; done items leave the list.
+
 The **Read** surface shows the file in a reading column, split into the blocks chat's Markdown splits it into and each
 rendered by chat's `Markdown`, with a conversation docked on the right (on a phone, the header's `#id` button switches
 to it): the file's thread once it has one, else the shown conversation. YAML front matter shows as a small muted
 block. The file is read again whenever the docked conversation's transcript changes and when the window regains
-focus, so the agent's edits show while you read. Prose and comment cards keep a narrow reading measure; fenced code
-(including diagrams), tables and image-only paragraphs expand into the centred, padded content area up to 72rem.
+focus, so the agent's edits show while you read. Every block, prose, comment cards, code, diagrams, tables and images
+alike, fills one centred, padded column up to 72rem.
 
-A quiet folder sidebar lists sibling markdown files and expandable subfolders; the current file is marked.
+A quiet folder sidebar lists sibling markdown files and expandable subfolders; the current file is marked. Each file
+row shows its title (front-matter `title`, else its first `#` heading, else the filename) with the filename small and
+muted below, and its front-matter `description`, else its first sentence, on hover (`blocks.ts` `summaryOf`). Only
+the first 4 KB of each file are read for this, through a handle that does not follow symlinks; rows never wrap.
 On phones, **Folder** opens the same navigation in a sheet. With four or more `##` sections, **On this page**
 links to each section and marks the section in view. Flat front matter `source`, `written`, `commit` and `by`
 appear as one muted provenance line under the title; the raw front matter remains available, collapsed.
@@ -136,6 +148,9 @@ User-only actions (`refs.ts`), so codemode cannot call them:
   Relative image destinations in read files are resolved beside the markdown file and rendered as data URLs;
   absolute local paths use the same action. Chat images and remote image URLs are unchanged. A failed image shows
   a quiet error line.
+- `summaries { paths, conversation? }` → `{ files }`: at most 200 paths, each resolved as `read` does; a readable one
+  gives its real absolute path, mtime and the title and description of its first 4 KB, any other only
+  `readable: false`.
 - `files { conversation? }` → `{ files: [{ path, mtime }], truncated }`: `git ls-files -co --exclude-standard`
   markdown in the checkout, newest first, at most 2,000.
 - `thread { path, conversation }` → `{ id, from, path, started }`: the file's thread, the file resolved as `read` does

@@ -2,7 +2,14 @@ import { constants } from 'node:fs'
 import { open, realpath, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path'
-import { errnoCode, ignoring, isMissing, meansNone } from '../../lib/errors.shared.ts'
+import {
+  errnoCode,
+  ignoring,
+  isAccessDenied,
+  isMissing,
+  isPermissionDenied,
+  meansNone,
+} from '../../lib/errors.shared.ts'
 import { git } from '../../lib/git.ts'
 
 export const MAX_BYTES = 2 * 1024 * 1024
@@ -211,6 +218,30 @@ async function resolvedFile(target: string, root: string, policy: Policy): Promi
 export async function readResolved(file: Resolved) {
   const { buffer, ...read } = await readBuffer(file, markdownPolicy)
   return { ...read, text: buffer.toString('utf8') }
+}
+
+export const HEAD_BYTES = 4096
+
+export async function readHead(absolute: string, bytes = HEAD_BYTES) {
+  const nofollow = process.platform === 'darwin' ? O_NOFOLLOW_ANY : constants.O_NOFOLLOW
+  const handle = await open(absolute, constants.O_RDONLY | constants.O_NONBLOCK | nofollow).catch(
+    ignoring(
+      isMissing,
+      isAccessDenied,
+      isPermissionDenied,
+      (error) => errnoCode(error) === 'ELOOP',
+    ),
+  )
+  if (!handle) return undefined
+  try {
+    if (!(await handle.stat()).isFile()) return undefined
+    const buffer = Buffer.alloc(bytes)
+    const { bytesRead } = await handle.read(buffer, 0, bytes, 0)
+    const head = buffer.subarray(0, bytesRead).toString('utf8')
+    return bytesRead === bytes ? head.replace(/\uFFFD+$/, '') : head
+  } finally {
+    await handle.close()
+  }
 }
 
 export async function readImage(input: unknown, roots: readonly string[], access?: GrantAccess) {

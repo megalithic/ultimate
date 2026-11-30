@@ -11,6 +11,7 @@ import {
   markdownTarget,
   place,
   provenanceOf,
+  summaryOf,
   readSpec,
   selectedLines,
   sectionsOf,
@@ -104,6 +105,28 @@ it('reads only flat provenance keys and strips matching quotes', () => {
   expect(provenanceOf('---\ntitle: Other\n---')).toBe('')
 })
 
+it('summarises a file by front matter, else its first heading and sentence', () => {
+  expect(
+    summaryOf('---\ntitle: "Garden plan"\ndescription: Beds for spring.\n---\n# Other\n\nBody.'),
+  ).toEqual({ title: 'Garden plan', description: 'Beds for spring.' })
+  expect(
+    summaryOf(
+      '---\nsource: x\n---\n\n```md\n# Not a title\n```\n# Compost **notes**\n\n- list\n\nCompost needs\nair. More here.',
+    ),
+  ).toEqual({ title: 'Compost notes', description: 'Compost needs air.' })
+  expect(summaryOf('## Section\n\nNo title, a [link](x.md) only')).toEqual({
+    description: 'No title, a link only',
+  })
+  expect(summaryOf('---\ntitle: [a, b]\n---\n')).toEqual({})
+  expect(summaryOf('---\ntitle: "[Draft] Garden"\n---\n')).toEqual({ title: '[Draft] Garden' })
+  expect(summaryOf('````md\n```\n# Inside\n````\n# Outside\n')).toEqual({ title: 'Outside' })
+  expect(summaryOf('Setext title\n===\n\nFirst line. Then.')).toEqual({
+    title: 'Setext title',
+    description: 'First line.',
+  })
+  expect(summaryOf('- item\n===\n\n# Real title\n')).toEqual({ title: 'Real title' })
+})
+
 const SAMPLE = [
   '---',
   'title: Plan',
@@ -146,23 +169,6 @@ it('splits a file into the blocks chat renders, each with its source lines and f
   expect(blockAt(blocks, 17)).toBe(4)
   expect(blockAt(blocks, 20)).toBe(4)
   expect(blocksOf('---\n\nAfter a rule\n', whole)[0]?.frontMatter).toBeUndefined()
-})
-
-it('widens fenced visuals, tables and image-only paragraphs, but not prose', () => {
-  const source = [
-    'A readable paragraph with ![an inline image](image.png).',
-    '```mermaid\ngraph LR\nA --> B\n```',
-    '~~~ts\nconst value = 1\n~~~',
-    '| First | Second |\n| --- | --- |\n| One | Two |',
-    '![A diagram](image.png)',
-  ].join('\n\n')
-  expect(blocksOf(source, split).map((block) => !!block.wide)).toEqual([
-    false,
-    true,
-    true,
-    true,
-    true,
-  ])
 })
 
 it('keeps an indented code block indented, on its own lines', () => {
