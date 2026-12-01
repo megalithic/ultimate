@@ -12,6 +12,7 @@ import { spawn } from '../../lib/spawn.ts'
 import { within } from '../../lib/timers.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import type { ProjectInfo } from '../../server/project.ts'
+import { Names } from './api.ts'
 import { ForgetAction, ListAction, PinAction, StartAction, StoppedAction } from './refs.ts'
 import type { RunningProject, StoppedProject } from './refs.ts'
 
@@ -119,6 +120,22 @@ async function tailnetPorts(host: ExtensionHost) {
   return ports
 }
 
+async function namedOrigins(host: ExtensionHost, registry: ProjectInfo[]) {
+  const names = host.want(Names)
+  if (!names) return undefined
+  const roots = registry.flatMap(({ root, running, current }) =>
+    root && (current || running) ? [root] : [],
+  )
+  const answer = await names.names(roots).catch((error: unknown) => {
+    host.notice(`Project names: ${String(error)}`)
+    return undefined
+  })
+  const named: Record<string, Pick<RunningProject, 'named'>> = {}
+  for (const [root, origin] of Object.entries(answer?.origins ?? {}))
+    named[root] = passedNamed({ domain: answer?.domain, origin })
+  return named
+}
+
 async function hubRoot(host: ExtensionHost) {
   const settings = await readSettings(userSettingsPath(host.userHome)).catch((): JsonObject => ({}))
   const fleet = settings.fleet
@@ -143,9 +160,14 @@ export async function list(
 }
 
 async function localList(host: ExtensionHost, signal: AbortSignal): Promise<RunningProject[]> {
-  const [tailnet, hub] = await Promise.all([tailnetPorts(host), hubRoot(host)])
+  const [tailnet, hub, registry] = await Promise.all([
+    tailnetPorts(host),
+    hubRoot(host),
+    host.projects(),
+  ])
+  const named = await namedOrigins(host, registry)
   return Promise.all(
-    (await host.projects()).flatMap(({ name, root, running, current }) => {
+    registry.flatMap(({ name, root, running, current }) => {
       const processOrLockUrl = current ? host.system().process.url : running?.url
       if (!processOrLockUrl) return []
       return [
@@ -157,6 +179,7 @@ async function localList(host: ExtensionHost, signal: AbortSignal): Promise<Runn
             current,
             ...(repo && { repo: { name: repo.name, url: repo.url, visibility: repo.visibility } }),
             ...(root && tailnet[root] ? { tailnetPort: tailnet[root] } : {}),
+            ...(root && named?.[root]),
             ...(root && root === hub ? { hub: true as const } : {}),
             ...(current
               ? await localStats(host, signal)
@@ -264,10 +287,19 @@ function passedStats(project: Partial<RunningProject>): Stats {
   }
 }
 
+function passedNamed(named: unknown): Pick<RunningProject, 'named'> {
+  const { domain, origin } = (named ?? {}) as { domain?: unknown; origin?: unknown }
+  if (typeof domain !== 'string' || typeof origin !== 'string' || !URL.canParse(origin)) return {}
+  const url = new URL(origin)
+  return url.protocol === 'https:' && url.origin === origin && url.hostname.endsWith(`.${domain}`)
+    ? { named: { domain, origin } }
+    : {}
+}
+
 const onMachine =
   (machine: string, reached: URL) =>
   (project: unknown): RunningProject[] => {
-    const { name, tailnetPort, repo, ...rest } = (project ?? {}) as Partial<RunningProject>
+    const { name, tailnetPort, repo, named, ...rest } = (project ?? {}) as Partial<RunningProject>
     if (
       typeof name !== 'string' ||
       !Number.isInteger(tailnetPort) ||
@@ -283,6 +315,7 @@ const onMachine =
         current: false,
         machine,
         ...(repo && { repo }),
+        ...passedNamed(named),
         ...passedStats(rest),
       },
     ]
@@ -373,7 +406,8 @@ const readPin = async (path: string) => {
   return { pinned: value.pinned === true }
 }
 
-export default function projects() {
+export default function projects(host: ExtensionHost) {
+  host.want(Names)
   return defineExtension({ name: 'projects' })
 }
 

@@ -35,6 +35,11 @@ export type RunningProject = {
   brokenExtensions?: number
   /** Its HTTPS port on the tailnet, when Tailscale registered one: where a page opened over the tailnet reaches it. */
   tailnetPort?: number
+  /**
+   * Its origin under a domain of the user's own (`projects.names` in `api.ts`): where a page opened under `domain`
+   * reaches it.
+   */
+  named?: { domain: string; origin: string }
   /** It is the hub: its folder is `fleet.primary` in user settings. */
   hub?: true
 }

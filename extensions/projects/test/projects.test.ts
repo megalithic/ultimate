@@ -6,7 +6,8 @@ import { expect, it } from 'vitest'
 import { machineHostname } from '../../../lib/machine.ts'
 import { actions, list, stopped } from '../server.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
-import { temp, createTestExtensionHost } from '../../../test/helpers.ts'
+import { apis, temp, createTestExtensionHost } from '../../../test/helpers.ts'
+import { Names } from '../api.ts'
 
 it('refuses agent-sourced project starts through UI automation', async () => {
   await expect(
@@ -45,6 +46,7 @@ it('lists running projects with each one’s stats from its status, this one’s
   const userHome = await temp('ultimate-projects-')
   const invoked: unknown[] = []
   const host = createTestExtensionHost({
+    ...apis(),
     userHome,
     projects: async () => [
       { name: 'down', current: false, running: { pid: 1, url: 'http://127.0.0.1:1' } },
@@ -102,6 +104,7 @@ it('names the Tailscale port of each project the registry knows, for pages opene
     JSON.stringify({ ports: { '/work/here': { port: 4752 }, '/work/other': { port: 'x' } } }),
   )
   const host = createTestExtensionHost({
+    ...apis(),
     userHome,
     projects: async () => [
       { name: 'here', root: '/work/here', current: true },
@@ -130,6 +133,52 @@ it('names the Tailscale port of each project the registry knows, for pages opene
   ])
 })
 
+it('names each project its provider of projects.names knows, and none without a provider or an answer', async () => {
+  const userHome = await temp('ultimate-projects-')
+  const provided = new Map<string, unknown>()
+  const host = createTestExtensionHost({
+    userHome,
+    ...apis(provided),
+    projects: async () => [
+      { name: 'here', root: '/work/here', current: true },
+      {
+        name: 'other',
+        root: '/work/other',
+        current: false,
+        running: { pid: 2, url: 'http://127.0.0.1:1' },
+      },
+    ],
+    system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
+    invoke: async () => ({ busy: 0, questions: { count: 0 } }),
+  })
+  const named = async () =>
+    (await list(host, new AbortController().signal)).map((project) => [project.name, project.named])
+  expect(await named()).toEqual([
+    ['here', undefined],
+    ['other', undefined],
+  ])
+  const asked: string[][] = []
+  host.implement(Names, {
+    names: async (roots) => {
+      asked.push(roots)
+      return {
+        domain: 'example.dev',
+        origins: { '/work/here': 'https://here.laptop.example.dev', '/work/gone': 'https://x.dev' },
+      }
+    },
+  })
+  expect(await named()).toEqual([
+    ['here', { domain: 'example.dev', origin: 'https://here.laptop.example.dev' }],
+    ['other', undefined],
+  ])
+  expect(asked).toEqual([['/work/here', '/work/other']])
+  host.implement(Names, { names: async () => undefined })
+  expect(await named()).toEqual([
+    ['here', undefined],
+    ['other', undefined],
+  ])
+})
+
 it('adds each machine in remotes with its own running projects, and lists one that does not answer as offline', async () => {
   const asked: unknown[] = []
   const laptop = createServer((request, response) => {
@@ -146,6 +195,7 @@ it('adds each machine in remotes with its own running projects, and lists one th
               url: 'http://127.0.0.1:4747',
               current: true,
               tailnetPort: 4747,
+              named: { domain: 'example.dev', origin: 'https://my-app.laptop.example.dev' },
               busy: 1,
               questions: 0,
               idle: 2,
@@ -154,6 +204,13 @@ it('adds each machine in remotes with its own running projects, and lists one th
               failed: -1,
             },
             { name: 'scratch', url: 'http://127.0.0.1:4748', current: false },
+            {
+              name: 'spoofed',
+              url: 'http://127.0.0.1:4749',
+              current: false,
+              tailnetPort: 4749,
+              named: { domain: 'example.dev', origin: 'https://elsewhere.test' },
+            },
             { name: 'looped', url: 'https://x', current: false, tailnetPort: 1, machine: 'other' },
             { name: 'unnamed', url: 'https://y', current: false, tailnetPort: 2, machine: '' },
             { name: 'badport', url: 'http://127.0.0.1:1', current: false, tailnetPort: 65_536 },
@@ -184,6 +241,7 @@ it('adds each machine in remotes with its own running projects, and lists one th
     }),
   )
   const host = createTestExtensionHost({
+    ...apis(),
     userHome,
     projects: async () => [{ name: 'here', current: true }],
     system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
@@ -193,7 +251,7 @@ it('adds each machine in remotes with its own running projects, and lists one th
     const signal = new AbortController().signal
     // A machine answers through any of its entries, even with a stalled one listed first; only its own projects
     // published on its tailnet are listed, over HTTPS on the host it was reached on. Rows it got from other machines,
-    // this machine's own remotes entry and an address that is no URL are left out.
+    // this machine's own remotes entry and an address that is no URL are left out, and so is a name outside its domain.
     expect(await list(host, signal)).toEqual([
       { name: 'here', url: 'http://127.0.0.1:4747', current: true, busy: 0, questions: 0 },
       {
@@ -201,10 +259,12 @@ it('adds each machine in remotes with its own running projects, and lists one th
         url: 'https://127.0.0.1:4747',
         current: false,
         machine: 'laptop',
+        named: { domain: 'example.dev', origin: 'https://my-app.laptop.example.dev' },
         busy: 1,
         questions: 0,
         idle: 2,
       },
+      { name: 'spoofed', url: 'https://127.0.0.1:4749', current: false, machine: 'laptop' },
       { name: 'game', url: 'http://127.0.0.1:9', current: false, machine: 'tower', offline: true },
     ])
     expect(asked).toEqual([['/api/extensions/projects/actions/list', { args: { local: true } }]])
@@ -240,6 +300,7 @@ it('lists the remotes entries of a machine without the projects list, with each 
     JSON.stringify({ remotes: { 'old-box': { bot: `${url}/` } } }),
   )
   const host = createTestExtensionHost({
+    ...apis(),
     userHome,
     projects: async () => [],
     system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),

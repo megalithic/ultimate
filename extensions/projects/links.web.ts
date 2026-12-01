@@ -12,6 +12,8 @@ const port = (url: string) => {
 
 export function target(project: RunningProject, page: Page) {
   if (project.current) return undefined
+  const { named } = project
+  if (named && page.hostname.endsWith(`.${named.domain}`)) return `${named.origin}/`
   if (project.machine) return `${project.url}/`
   if (onLoopback(page)) return `${project.url}/`
   return project.tailnetPort

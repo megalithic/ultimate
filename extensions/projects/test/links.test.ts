@@ -33,3 +33,19 @@ it('goes to the page’s own host on the Tailscale port from a tailnet page, and
   expect(target(unpublished, tailnet)).toBeUndefined()
   expect([shownPort(published, tailnet), shownPort(unpublished, tailnet)]).toEqual([':4752', '—'])
 })
+
+it('goes to a named project’s own origin from a page under its domain, and keeps the tailnet link everywhere else', () => {
+  const named: RunningProject = {
+    ...published,
+    named: { domain: 'example.dev', origin: 'https://bot.laptop.example.dev' },
+  }
+  const namedPage = { hostname: 'home.laptop.example.dev', protocol: 'https:' }
+  expect(target(named, namedPage)).toBe('https://bot.laptop.example.dev/')
+  expect(target(published, namedPage)).toBe('https://home.laptop.example.dev:4752/')
+  expect(target(unpublished, namedPage)).toBeUndefined()
+  expect(target(named, tailnet)).toBe('https://my-machine.tail1234.ts.net:4752/')
+  expect(target(named, loopback)).toBe('http://127.0.0.1:4747/')
+  expect(target(named, { hostname: 'notexample.dev', protocol: 'https:' })).toBe(
+    'https://notexample.dev:4752/',
+  )
+})
