@@ -31,6 +31,8 @@ export type SideChatSourceSession = {
 /** The side chat state on the root. `sessions` is keyed by source conversation id. */
 export type SideChatSession = {
   sessions: Record<number, SideChatSourceSession>
+  /** Item keys to their independent fork sessions, addressed by fork id in the Inbox pane. */
+  items?: Record<string, SideChatSourceSession>
   /** Every side chat fork, so the sidebar never lists it as a regular conversation. */
   forks?: ConversationId[]
 }
@@ -102,6 +104,8 @@ export type SideChatHandoff = {
  */
 export type SideChatFork = {
   of?: ConversationId
+  /** The provided Inbox item this read-only fork discusses. */
+  item?: string
   at?: EntryId
   /** The message id of the open question this fork is talking through. */
   question?: number
@@ -176,9 +180,23 @@ export const OpenAction = actionRef<SideChatSource | null, { conversation: Conve
  * one that already ended succeeds, and a newer fork stays open.
  */
 export const EndAction = actionRef<
-  SideChatSource & { fork: ConversationId },
+  SideChatSource & { fork: ConversationId; draft?: string },
   { conversation: ConversationId }
 >('side-chat', 'end')
+
+/** Open or reuse an independent, read-only follow-up fork for a provided Inbox item. */
+export const ItemAction = actionRef<
+  {
+    item: {
+      key: string
+      conversation: ConversationId
+      title: string
+      text?: string
+    }
+    text: string
+  },
+  { conversation: ConversationId }
+>('side-chat', 'item')
 
 /** `{message}` → `{conversation, source}`: open or reuse a side chat about this question, forked from its asker. */
 export const QuestionAction = actionRef<
@@ -188,7 +206,13 @@ export const QuestionAction = actionRef<
 
 /** `{source, fork, message, answer}` → `{conversation}`: answer this fork's pinned card and conclude the fork. */
 export const AnswerAction = actionRef<
-  { source: ConversationId; fork: ConversationId; message: number; answer: Reply },
+  {
+    source: ConversationId
+    fork: ConversationId
+    message: number
+    answer: Reply
+    draft?: string
+  },
   { conversation: ConversationId }
 >('side-chat', 'answer')
 

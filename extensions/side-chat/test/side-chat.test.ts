@@ -204,6 +204,58 @@ async function secondSource(f: Awaited<ReturnType<typeof fixture>>, title: strin
   return { source: source.id, submit, entries: async () => (await source.context(context)).entries }
 }
 
+it('item follow-ups reuse a read-only fork and quote an included draft to the source or ultimate', async () => {
+  const f = await fixture()
+  const other = await secondSource(f, 'Item source')
+  const item = {
+    key: 'review:1',
+    conversation: other.source,
+    title: 'Review this',
+    text: 'Item details',
+  }
+  const opened = await f.action('item', { item, text: 'Explain this' })
+  expect([opened.status, opened.data.error]).toEqual([200, undefined])
+  const id = opened.data.result.conversation as ConversationId
+  await (await f.server.harness.conversation(id, context))!.waitForIdle(context)
+  expect((await f.forkOf(id))?.of).toBe(other.source)
+  expect(JSON.stringify(f.requests.at(-1)!.messages)).toContain('SOURCE HISTORY')
+  expect(JSON.stringify(f.requests.at(-1)!.messages)).toContain('Item details')
+  expect((await f.action('item', { item, text: 'Again' })).data.result.conversation).toBe(id)
+  await f.turn({
+    source: id,
+    session: id,
+    key: 'blocked-item',
+    text: `CALL ${JSON.stringify({ name: 'codemode', args: { code: 'return 1' } })}`,
+  })
+  expect(JSON.stringify(f.requests.at(-1)!.messages.at(-1))).toContain(
+    'read-only: codemode is blocked',
+  )
+  const draft = '  Exact words\n\n> keep punctuation  '
+  expect((await f.action('end', { source: id, fork: id, draft })).status).toBe(200)
+  const summary = (await other.entries()).find((entry) => entry.kind === 'side-chat.summary')
+  expect(summary?.data).toMatchObject({
+    text: `The user's unsent draft, word for word:\n>   Exact words\n> \n> > keep punctuation  `,
+  })
+  const next = await f.action('item', { item, text: 'DECIDE next step' })
+  const nextId = next.data.result.conversation as ConversationId
+  await (await f.server.harness.conversation(nextId, context))!.waitForIdle(context)
+  expect(
+    (
+      await post(f.server, '/api/extensions/conversations/actions/conclude', {
+        args: { ids: [other.source] },
+      })
+    ).status,
+  ).toBe(200)
+  expect((await f.action('end', { source: nextId, fork: nextId, draft: 'fallback' })).status).toBe(
+    200,
+  )
+  const entries = (await (await f.server.harness.conversation(f.main, context))!.context(context))
+    .entries
+  expect(entries.find((entry) => entry.kind === 'side-chat.summary')?.data).toMatchObject({
+    from: nextId,
+  })
+})
+
 it('two sources keep independent forks and last summaries; X preserves only its source summary, and an X on an ended fork leaves its successor open', async () => {
   const f = await fixture()
   const other = await secondSource(f, 'Second source')

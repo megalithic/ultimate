@@ -90,6 +90,7 @@ import {
   ComposerRedirect,
   ExtensionName,
   openPanel,
+  provide,
   Panels,
   ScopedConversation,
 } from '../../../../web/src/sdk/solid.ts'
@@ -113,6 +114,9 @@ import { openSideChat, SideChatBody, SideChatPanel, SideChatOverlay } from '../.
 import { SideComposer, SideModeControls } from '../../frame.solid.tsx'
 import { PinnedQuestion } from '../../pinned.solid.tsx'
 import { ForkStart } from '../../question.solid.tsx'
+import { AskAboutItem } from '../../item.solid.tsx'
+import { Reading } from '../../../inbox/reading.solid.tsx'
+import { ItemFollowUp } from '../../../inbox/ui.solid.tsx'
 import { SideChatTurnEntry } from '../../entries.shared.ts'
 import { renderEntry } from '../../../../web/src/sdk/solid.ts'
 import { StoredTurn, Voicing } from '../../turns.solid.tsx'
@@ -422,6 +426,90 @@ it.each(['typed', 'silent talk'] as const)(
   },
 )
 
+it('the Inbox reading pane offers follow-up for a provided item with a conversation', async () => {
+  await registry.setLoaders({
+    '/extensions/side-chat/web.solid.tsx': async () => ({
+      default: { provides: [provide(ItemFollowUp, AskAboutItem)] },
+    }),
+  })
+  const item = {
+    key: 'review:one',
+    at: 1,
+    conversation: parseConversationId(ultimate),
+    tag: 'Review',
+    title: 'Check the result',
+    text: 'More detail',
+    pane: <p>Review content</p>,
+  }
+  const view = renderSolid(() => (
+    <Reading
+      entry={{ key: item.key, at: item.at, item }}
+      now={2}
+      phone={false}
+      onBack={() => undefined}
+    />
+  ))
+  await settle()
+  expect(view.querySelector('textarea')?.getAttribute('placeholder')).toBe(
+    `Ask #${ultimate} about this…`,
+  )
+  await expectDistinctAgentNames(agent)
+  expect(
+    await agent.act({
+      steps: [
+        {
+          ref: 'Ask about Inbox item review:one',
+          action: 'setValue',
+          args: ['Explain the result'],
+        },
+        { ref: 'Ask in a side chat about review:one', action: 'press' },
+      ],
+    }),
+  ).toMatchObject({ ok: true })
+  expect(harness.actions.find((call) => call.name === 'item')).toMatchObject({
+    args: {
+      item: { key: item.key, conversation: ultimate, title: item.title, text: item.text },
+      text: 'Explain the result',
+    },
+    source: 'agent',
+  })
+  await registry.setLoaders({})
+})
+
+it('X guards an unsent draft, keeps editing or includes it verbatim', async () => {
+  const view = renderSolid(() => (
+    <ExtensionName value="side-chat">
+      <SideChatOverlay />
+    </ExtensionName>
+  ))
+  await root({ sessions: { [ultimate]: { id: fork, startedAt: 1 } } })
+  setSideChatOpen(true)
+  await settle()
+  const draft = '  Unsent words\n\n> untouched  '
+  getDraft(fork).set({ text: draft })
+  view.querySelector<HTMLButtonElement>('[aria-label="Close side chat"]')!.click()
+  await settle()
+  expect(view.querySelector('[data-draft-guard]')).not.toBeNull()
+  await expectDistinctAgentNames(agent)
+  expect(view.querySelector('[aria-label="Leave draft out ending side chat #90"]')).not.toBeNull()
+  expect(
+    await agent.act({ steps: [{ ref: 'Keep editing ending side chat #90', action: 'press' }] }),
+  ).toMatchObject({ ok: true })
+  expect(harness.actions.filter((call) => call.name === 'end')).toHaveLength(0)
+  expect(getDraft(fork).get().text).toBe(draft)
+  view.querySelector<HTMLButtonElement>('[aria-label="Close side chat"]')!.click()
+  await settle()
+  expect(
+    await agent.act({ steps: [{ ref: 'Include draft ending side chat #90', action: 'press' }] }),
+  ).toMatchObject({ ok: true })
+  await settle()
+  expect(harness.actions.find((call) => call.name === 'end')).toMatchObject({
+    args: { source: ultimate, fork, draft },
+    source: 'agent',
+  })
+  getDraft(fork).set({ text: '' })
+})
+
 it('X stops the owned playback', async () => {
   renderSolid(() => (
     <ExtensionName value="side-chat">
@@ -668,49 +756,66 @@ it('Talk is not advertised and its fallback cannot start a take while the source
   }
 })
 
-it('the pinned card sends its answer through the side chat, and a refusal keeps the card with the error', async () => {
-  const message = {
-    id: 5,
-    from: ultimate,
-    to: 'user',
-    reply: true,
-    state: 'delivered',
-    text: 'Which way?',
-    questions: [{ text: 'Which way?', kind: 'confirm' }],
-  }
-  const view = renderSolid(() => <PinnedQuestion fork={fork} message={5} />)
-  await root(
-    { sessions: { [ultimate]: { id: fork, question: 5 } } },
-    {
-      board: { messages: [message] },
-    },
-  )
-  view
-    .querySelector<HTMLButtonElement>('[aria-label="Option 1 · Yes · question 1 · message 5"]')!
-    .click()
-  flush()
-  harness.refuse.add('answer')
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  view.querySelector<HTMLButtonElement>('[aria-label="Send answer: answer to message 5"]')!.click()
-  await vi.advanceTimersByTimeAsync(3000)
-  vi.useRealTimers()
-  await vi.waitFor(() =>
-    expect(view.textContent).toContain('Nothing was sent: No side chat is open'),
-  )
-  expect(harness.actions).toEqual([
-    {
-      name: 'answer',
-      args: {
-        source: ultimate,
-        fork,
-        message: 5,
-        answer: { answers: [{ question: 'Which way?', answer: 'Yes' }] },
+it.each([false, true])(
+  'the pinned card guards drafts (%s), sends its answer through the side chat, and preserves a refused card',
+  async (withDraft) => {
+    const message = {
+      id: 5,
+      from: ultimate,
+      to: 'user',
+      reply: true,
+      state: 'delivered',
+      text: 'Which way?',
+      questions: [{ text: 'Which way?', kind: 'confirm' }],
+    }
+    const view = renderSolid(() => <PinnedQuestion fork={fork} message={5} />)
+    await root(
+      { sessions: { [ultimate]: { id: fork, question: 5 } } },
+      {
+        board: { messages: [message] },
       },
-      source: 'person',
-    },
-  ])
-  expect(view.querySelector('[data-pinned-question="5"]')).not.toBeNull()
-})
+    )
+    view
+      .querySelector<HTMLButtonElement>('[aria-label="Option 1 · Yes · question 1 · message 5"]')!
+      .click()
+    flush()
+    harness.refuse.add('answer')
+    if (withDraft) getDraft(fork).set({ text: 'Unsent answer context\n  word for word' })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    view
+      .querySelector<HTMLButtonElement>('[aria-label="Send answer: answer to message 5"]')!
+      .click()
+    await vi.advanceTimersByTimeAsync(3000)
+    vi.useRealTimers()
+    await settle()
+    expect(view.querySelector('[data-draft-guard]') !== null).toBe(withDraft)
+    await expectDistinctAgentNames(agent)
+    const included = withDraft
+      ? await agent.act({
+          steps: [{ ref: 'Include draft answering question #5', action: 'press' }],
+        })
+      : { ok: true }
+    expect(included).toMatchObject({ ok: true })
+    await vi.waitFor(() =>
+      expect(view.textContent).toContain('Nothing was sent: No side chat is open'),
+    )
+    expect(harness.actions).toEqual([
+      {
+        name: 'answer',
+        args: {
+          source: ultimate,
+          fork,
+          message: 5,
+          answer: { answers: [{ question: 'Which way?', answer: 'Yes' }] },
+          ...(withDraft ? { draft: 'Unsent answer context\n  word for word' } : {}),
+        },
+        source: withDraft ? 'agent' : 'person',
+      },
+    ])
+    expect(view.querySelector('[data-pinned-question="5"]')).not.toBeNull()
+    getDraft(fork).set({ text: '' })
+  },
+)
 
 it('Enter in side chat mode sends the first turn to @ultimate’s side chat, opens the window and returns to Normal', async () => {
   setSideChatSource(undefined)

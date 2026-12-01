@@ -16,6 +16,7 @@ import {
   writingAs,
 } from '@/sdk/solid'
 import type { QuestionMessage } from '../questions/ui.solid.tsx'
+import type { InboxItem } from '../inbox/ui.solid.tsx'
 import { QuestionAction, SideChatSessionDoc } from './refs.ts'
 import { hideSideChat, setSideChatOpen } from './dock.solid.tsx'
 import { focusSideChat, openSideChat, SideChatBody } from './panel.solid.tsx'
@@ -94,6 +95,7 @@ export function TalkItThrough(props: { message: QuestionMessage }) {
 export function inboxSideChat(
   input: () => {
     message: QuestionMessage | undefined
+    item?: InboxItem
     phone: boolean
     close: () => void
   },
@@ -101,6 +103,11 @@ export function inboxSideChat(
   const sessions = useDocOf(() => ROOT, SideChatSessionDoc)
   const [parked, setParked] = useUiState<number | null>(PARKED, null)
   const asker = createMemo(() => {
+    const item = input().item
+    if (item) {
+      const id = sessions()?.items?.[item.key]?.id
+      return id === parked() ? undefined : id
+    }
     const message = input().message
     if (!message || message.id === parked() || typeof message.from !== 'number') return undefined
     const session = sessions()?.sessions?.[message.from]
@@ -110,7 +117,9 @@ export function inboxSideChat(
   })
   const park = () => {
     const pane = input()
-    setParked(pane.message?.id ?? null)
+    setParked(
+      pane.message?.id ?? (pane.item ? sessions()?.items?.[pane.item.key]?.id : null) ?? null,
+    )
     pane.close()
   }
   const close = () => {
@@ -132,7 +141,13 @@ export function inboxSideChat(
         class="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
         data-side-chat-panel
       >
-        <SideChatBody docked onClose={close} phone={input().phone} source={staticSource} />
+        <SideChatBody
+          docked
+          endOnClose={input().item !== undefined}
+          onClose={close}
+          phone={input().phone}
+          source={staticSource}
+        />
       </section>
     )
   })

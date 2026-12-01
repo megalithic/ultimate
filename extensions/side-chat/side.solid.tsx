@@ -39,6 +39,10 @@ export function useSideSession(source: Accessor<ConversationId | undefined>) {
   const state = useDocOf(() => ROOT, SideChatSessionDoc)
   return () => {
     const at = source()
-    return at === undefined ? undefined : state()?.sessions?.[at]
+    return at === undefined
+      ? undefined
+      : (Object.values(state()?.items ?? {}).find(
+          (item) => item.id === at || item.last?.id === at,
+        ) ?? state()?.sessions?.[at])
   }
 }

@@ -76,6 +76,7 @@ import type { Opening } from './dock.solid.tsx'
 import { ForkLine } from '../lineage/ui.solid.tsx'
 import { SideChatTurnView } from './turns.solid.tsx'
 import { EndAction, SideChatSessionDoc, StatusAction } from './refs.ts'
+import { createDraftGuard, DraftGuardRow } from './draft.solid.tsx'
 import type { SideChatSourceSession } from './refs.ts'
 import { PickControl, useFamilies } from '../models/ui.solid.tsx'
 import { moveAgent } from '../subagents/ui.solid.tsx'
@@ -365,17 +366,25 @@ function Header(props: {
   onDrag?: (event: PointerEvent & { currentTarget: HTMLElement }) => void
 }) {
   const id = () => props.fork
+  const draftGuard = createDraftGuard(
+    () => id() ?? (props.source === undefined ? undefined : coldDraft(props.source)),
+  )
   const close = () => {
     const fork = props.ends ? id() : undefined
     const source = props.source
-    dock.setError(undefined)
-    props.onClose()
-    if (fork !== undefined)
-      void api.action(EndAction, { source, fork }).catch((error: unknown) => {
-        if (composingIn() !== fork || sideChatOpen()) return
-        dock.setError(errorMessage(error).replace(/^side-chat\/end: /, ''))
-        setSideChatOpen(true)
+    const onClose = props.onClose
+    if (fork === undefined) return onClose()
+    void draftGuard
+      .guard(async (draft) => {
+        dock.setError(undefined)
+        onClose()
+        await api.action(EndAction, { source, fork, draft }).catch((error: unknown) => {
+          if (composingIn() !== fork || sideChatOpen()) return
+          dock.setError(errorMessage(error).replace(/^side-chat\/end: /, ''))
+          setSideChatOpen(true)
+        })
       })
+      .catch((error: unknown) => dock.setError(errorMessage(error)))
   }
   return (
     <>
@@ -442,6 +451,7 @@ function Header(props: {
           </Button>
         </span>
       </header>
+      <DraftGuardRow guard={draftGuard} name={`ending side chat #${id() ?? props.source}`} />
     </>
   )
 }
@@ -450,6 +460,7 @@ export function SideChatBody(props: {
   docked?: boolean
   phone?: boolean
   folded?: boolean
+  endOnClose?: boolean
   source?: ConversationId
   onClose?: () => void
   onDrag?: (event: PointerEvent & { currentTarget: HTMLElement }) => void
@@ -479,7 +490,7 @@ export function SideChatBody(props: {
       <span class="hidden" ref={anchor} />
       <Header
         docked={!!props.docked}
-        ends={props.source === undefined}
+        ends={props.source === undefined || !!props.endOnClose}
         fork={id()}
         name={name()}
         onClose={close}

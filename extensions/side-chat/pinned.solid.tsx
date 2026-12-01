@@ -12,6 +12,7 @@ import type { Reply } from '../questions/refs.ts'
 import { answered, cardKey, cardOf, CARDS_KEY, MessageQuestions } from '../questions/ui.solid.tsx'
 import type { CardState } from '../questions/ui.solid.tsx'
 import { AnswerAction } from './refs.ts'
+import { createDraftGuard, DraftGuardRow } from './draft.solid.tsx'
 
 export function PinnedQuestion(props: { message: number; fork: ConversationId; folded?: boolean }) {
   const log = useDocOf(() => ROOT, MessagesDoc)
@@ -27,11 +28,18 @@ export function PinnedQuestion(props: { message: number; fork: ConversationId; f
     message()
       ?.text.split('\n')
       .find((line) => line.trim()) ?? ''
+  const draftGuard = createDraftGuard(() => props.fork)
   const answerWith =
     (source: ConversationId, fork: ConversationId, messageId: number) =>
     (answer: Reply, keepalive?: boolean) =>
-      api
-        .action(AnswerAction, { source, fork, message: messageId, answer }, { keepalive })
+      draftGuard
+        .guard((draft) =>
+          api.action(
+            AnswerAction,
+            { source, fork, message: messageId, answer, draft },
+            { keepalive },
+          ),
+        )
         .catch((failure: unknown) => {
           throw new Error(
             `Nothing was sent: ${errorMessage(failure).replace(/^side-chat\/answer: /, '')}`,
@@ -64,6 +72,7 @@ export function PinnedQuestion(props: { message: number; fork: ConversationId; f
             <ChevronDownIcon class="size-3.5 shrink-0 transition-transform group-data-closed/question:-rotate-90" />
           </CollapsibleTrigger>
           <CollapsibleContent class="min-h-0 overflow-y-auto">
+            <DraftGuardRow guard={draftGuard} name={`answering question #${props.message}`} />
             <Show when={waits()}>
               <MessageQuestions
                 answerWith={answerWith(

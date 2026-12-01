@@ -21,8 +21,10 @@ export function Waiting() {
 }
 /** Every provider's waiting items, merged in the Inbox and its counters in waiting order. */
 export { InboxItems } from './points.web.ts'
-/** A pane to show instead of the focused question, or undefined to keep the Inbox's own pane. */
+/** A pane to show instead of the focused question or item, or undefined to keep the Inbox's own pane. */
 export { QuestionPane } from './points.web.ts'
+/** Follow-up controls beneath a provided item with a conversation. */
+export { ItemFollowUp } from './points.web.ts'
 /**
  * A waiting item, whose unique key selects it from `?inbox=<key>` or `inbox:open { key }`; `at` is when it started
  * waiting, in epoch milliseconds, and orders the list oldest first.
