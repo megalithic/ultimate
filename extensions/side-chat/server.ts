@@ -983,11 +983,14 @@ async function sideChatRequest(
   let result = [...messages]
   let changed = false
   const newest = turns[0]
+  let before = result.length
   for (const turn of turns) {
     const said = turn.model?.find((message) => message.role === 'user')
     const at = result.findLastIndex(
-      (message) => message.role === 'user' && message.timestamp === said?.timestamp,
+      (message, index) =>
+        index < before && message.role === 'user' && message.timestamp === said?.timestamp,
     )
+    if (at >= 0) before = at
     const message = result[at]
     if (message?.role !== 'user' || typeof message.content === 'string') continue
     const { audio } = turn.data

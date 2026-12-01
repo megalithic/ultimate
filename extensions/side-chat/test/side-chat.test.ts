@@ -406,6 +406,28 @@ it('Talk it through forks the asker at the card, drafts without sending, then su
 const userParts = (message: Message | undefined) =>
   message?.role === 'user' && typeof message.content !== 'string' ? message.content : []
 
+it('keeps a recording transcript on its own turn when a typed turn shares its millisecond', async () => {
+  const f = await fixture()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  f.transcribed.push('spoken words')
+  const recorded = await f.action('record', { audio, mimeType: 'audio/webm' })
+  const { audio: kept, session } = recorded.data.result
+  await until(async () => (await f.forkOf(session))?.transcripts?.[kept] !== undefined)
+  await f.turn({ key: 'voice', text: '', audio: kept })
+  await f.turn({ key: 'typed', text: 'typed words' })
+  const messages = f.requests.at(-1)!.messages
+  const voice = messages.find((message) =>
+    userParts(message).some((part) => part.type === 'text' && part.text.includes('by voice')),
+  )
+  const typed = messages.find((message) =>
+    userParts(message).some((part) => part.type === 'text' && part.text.includes('typed words')),
+  )
+  expect(voice?.timestamp).toBe(typed?.timestamp)
+  expect(JSON.stringify(voice)).toContain('spoken words')
+  expect(JSON.stringify(voice)).not.toContain('(no transcript yet)')
+  expect(JSON.stringify(typed)).toContain('The user, typed: typed words')
+})
+
 it('forks @ultimate once per session, hears the newest recording and keeps history as text', async () => {
   const f = await fixture()
   const recorded = await f.action('record', { audio, mimeType: 'audio/webm' })
