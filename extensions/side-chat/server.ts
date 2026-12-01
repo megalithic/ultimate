@@ -83,6 +83,7 @@ import {
   StopAction,
   TurnAction,
   EndAction,
+  ItemAction,
   QuestionAction,
   AnswerAction,
   SideChatForkDoc,
@@ -113,13 +114,17 @@ const NOTHING = 'NOTHING'
 const DEFINITION = 'side-chat'
 const QUESTION_TOOLS = ['draft_answers', 'read', 'bash', 'memory', 'web_search', 'web_fetch']
 
-export const userActions = ['open', 'record', 'turn', 'stop', 'end', 'question', 'answer']
+export const userActions = ['open', 'record', 'turn', 'stop', 'end', 'question', 'answer', 'item']
 
 const EndRequested = defineSignal({ name: 'side-chat.end', version: 1, schema: lit(true) })
 
-type Ending =
+type Ending = (
   | { reason: 'fresh' | 'handoff' }
-  | { reason: 'answered'; reply: { message: number; text: string; device?: Device } }
+  | {
+      reason: 'answered'
+      reply: { message: number; text: string; device?: Device }
+    }
+) & { draft?: string }
 
 export const Session = defineDoc<SideChatSession>({
   kind: SideChatSessionDoc.kind,
@@ -326,7 +331,10 @@ async function forkableSource(host: ExtensionHost, source: ConversationId) {
 async function currentFork(host: ExtensionHost, source: ConversationId | undefined) {
   if (source === undefined) return undefined
   const state = await host.harness().snapshot(Session, ROOT_CONVERSATION_ID, context)
-  return state?.sessions?.[source]?.id
+  return (
+    Object.values(state?.items ?? {}).find((item) => item.id === source)?.id ??
+    state?.sessions?.[source]?.id
+  )
 }
 
 async function openSession(
@@ -811,6 +819,59 @@ export const actions = {
     host.harness().resume()
     return { audio: id, session }
   }),
+  item: implementAction(ItemAction, async (args, { host }) => {
+    const { item, text } = unwrap<{
+      item: {
+        key: string
+        conversation: ConversationId
+        title: string
+        text?: string
+      }
+      text: string
+    }>(args)
+    if (
+      !item ||
+      typeof item.key !== 'string' ||
+      !item.key ||
+      typeof item.title !== 'string' ||
+      typeof text !== 'string' ||
+      !text.trim() ||
+      (item.text !== undefined && typeof item.text !== 'string')
+    )
+      throw new Error('Expected an Inbox item and follow-up text')
+    const source = conversationArg(item.conversation, 'conversation')
+    if (source === undefined) throw new Error('Expected the item conversation')
+    const answer = await lastSettledInputAnswer(host, source, context)
+    const configured = await sideChatDefinition(host)
+    const conversation = await host.harness().commit(async (tx) => {
+      const session = await tx.doc(Session, ROOT_CONVERSATION_ID)
+      const existing = session.items?.[item.key]?.id
+      if (existing !== undefined && !(await tx.doc(Fork, existing)).ended) return existing
+      const at = await answerIncludingClosingToolResults(tx, source, answer)
+      const id = await forkSession(host, tx, session, source, at, configured, {
+        detached: { title: item.title },
+      })
+      ;(await tx.doc(Fork, id)).item = item.key
+      session.items ??= {}
+      session.items[item.key] = { id, at, startedAt: Date.now() }
+      session.forks = [...(session.forks ?? []), id]
+      const turn: SideChatTurn = { key: `item:${id}`, text, route: 'text' }
+      await host.need(ConversationsApi).submitAfter(tx, id, {
+        type: 'input',
+        requestId: `side-chat:item:${id}`,
+        entry: { kind: SideChatTurnEntry.kind, data: turn },
+        content: [
+          {
+            type: 'text',
+            text: `This is a read-only follow-up about Inbox item ${JSON.stringify(item.title)}${item.text ? `:\n${item.text}` : ''}. Discuss it; do not change anything.\n\nThe user, typed: ${text}`,
+          },
+        ],
+      })
+      return id
+    }, context)
+    host.harness().resume()
+    return { conversation }
+  }),
   open: implementAction(OpenAction, async (args, { host }) => ({
     conversation: await openSession(host, await sourceOf(host, args)),
   })),
@@ -819,7 +880,9 @@ export const actions = {
     if (shown === undefined) throw new Error('Expected the fork to end')
     const id = await currentFork(host, await sourceOf(host, args))
     if (shown !== id) return { conversation: shown }
-    await endSession(host, id, { reason: 'fresh' })
+    const { draft } = unwrap<{ draft?: unknown }>(args)
+    if (draft !== undefined && typeof draft !== 'string') throw new Error('Expected draft text')
+    await endSession(host, id, { reason: 'fresh', ...(draft === undefined ? {} : { draft }) })
     return { conversation: id }
   }),
   question: implementAction(QuestionAction, async (args, { host }) => {
@@ -829,12 +892,14 @@ export const actions = {
     return openOnQuestion(host, message)
   }),
   answer: implementAction(AnswerAction, async (args, { host, device }) => {
-    const { source, fork, message, answer } = unwrap<{
+    const { source, fork, message, answer, draft } = unwrap<{
       source: unknown
       fork: unknown
       message: unknown
       answer: unknown
+      draft?: unknown
     }>(args)
+    if (draft !== undefined && typeof draft !== 'string') throw new Error('Expected draft text')
     if (answer === null || typeof answer !== 'object' || Array.isArray(answer))
       throw new Error('Expected answer as {answers?, note?} or {text}')
     checkReply(answer)
@@ -854,6 +919,7 @@ export const actions = {
     )?.messages.find((item) => item.id === question)
     await endSession(host, id, {
       reason: 'answered',
+      ...(draft === undefined ? {} : { draft }),
       reply: {
         message: question,
         text: replyText(answer, card?.questions ?? []),
@@ -983,11 +1049,14 @@ async function sideChatRequest(
   let result = [...messages]
   let changed = false
   const newest = turns[0]
+  let before = result.length
   for (const turn of turns) {
     const said = turn.model?.find((message) => message.role === 'user')
     const at = result.findLastIndex(
-      (message) => message.role === 'user' && message.timestamp === said?.timestamp,
+      (message, index) =>
+        index < before && message.role === 'user' && message.timestamp === said?.timestamp,
     )
+    if (at >= 0) before = at
     const message = result[at]
     if (message?.role !== 'user' || typeof message.content === 'string') continue
     const { audio } = turn.data
@@ -1219,7 +1288,16 @@ function quietTask(host: ExtensionHost) {
             failed = error instanceof Error ? error.message : String(error)
           }
         const text = failed === undefined ? response?.text.trim() : undefined
-        const summary = text && text !== NOTHING ? text : undefined
+        const draft = fork.ending && 'draft' in fork.ending ? fork.ending.draft : undefined
+        const quoted = draft
+          ? `The user's unsent draft, word for word:\n${draft
+              .split('\n')
+              .map((line) => `> ${line}`)
+              .join('\n')}`
+          : undefined
+        const summary =
+          [text && text !== NOTHING ? text : undefined, quoted].filter(Boolean).join('\n\n') ||
+          undefined
         await runtime.commit(async (tx) => {
           const state = await tx.doc(Fork, id)
           if (state.ended) return terminal
@@ -1265,7 +1343,13 @@ function quietTask(host: ExtensionHost) {
           const sourceName = await host
             .harness()
             .commit((tx) => sourceNameOf(host, tx, source), ctx)
-          const receiver = (await runtime.conversation(source, ctx))!
+          const concluded = await host.need(ConversationsApi).concluded(ctx)
+          const recipient =
+            fork.item && concluded.has(source)
+              ? (await runtime.snapshot(Standing, ROOT_CONVERSATION_ID, ctx))?.ultimate
+              : source
+          if (recipient === undefined) throw new Error('No standing @ultimate for the item summary')
+          const receiver = (await runtime.conversation(recipient, ctx))!
           await receiver.submit(
             {
               type: 'write',
@@ -1292,6 +1376,8 @@ function quietTask(host: ExtensionHost) {
           const state = await tx.doc(Fork, id)
           const session = await tx.doc(Session, ROOT_CONVERSATION_ID)
           if (session.sessions?.[source]?.id === id) session.sessions[source] = { last }
+          if (state.item && session.items?.[state.item]?.id === id)
+            session.items[state.item] = { last }
           state.ended = true
           delete state.ending
           delete state.quiet
@@ -1416,7 +1502,7 @@ export default function sideChatExtension(host: ExtensionHost) {
           const fork = await api.snapshot(Fork, api.conversationId, ctx)
           if (fork?.of === undefined) return undefined
           if (fork.ended || fork.ending) return { block: 'This side chat has ended or is ending' }
-          if (fork.question !== undefined)
+          if (fork.question !== undefined || fork.item !== undefined)
             return QUESTION_TOOLS.includes(call.name)
               ? undefined
               : {

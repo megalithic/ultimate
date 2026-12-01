@@ -20,7 +20,12 @@ export function Inbox() {
   const close = () => setSelected((current) => current && { ...current, open: false })
   const takeover = useProvided(
     QuestionPane,
-    () => ({ message: item()?.message, phone: phone(), close }),
+    () => ({
+      message: item()?.message,
+      item: item()?.item,
+      phone: phone(),
+      close,
+    }),
     paneFailures,
   )
   const reading = () => takeover() != null || (!!item() && !!selected()?.open)

@@ -24,6 +24,7 @@ import {
   tagOf,
 } from './items.web.ts'
 import type { Entry } from './items.web.ts'
+import { ItemFollowUp } from './points.web.ts'
 
 export function Reading(props: { entry: Entry; now: number; phone: boolean; onBack: () => void }) {
   const message = () => props.entry.message
@@ -156,6 +157,9 @@ export function Reading(props: { entry: Entry; now: number; phone: boolean; onBa
               )}
             </Show>
           </div>
+          <Show when={props.entry.item?.conversation !== undefined && props.entry.item}>
+            {(item) => <Provided input={item()} point={ItemFollowUp} />}
+          </Show>
         </div>
       </div>
     </div>

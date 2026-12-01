@@ -32,7 +32,8 @@ import { openSideChat, PANEL, SideChatPanel, SideChatOverlay } from './panel.sol
 import { ForkStart, inboxSideChat, TalkItThrough } from './question.solid.tsx'
 import { SideChatRow, sideChatForks } from './row.solid.tsx'
 import { inboxChat } from './side.solid.tsx'
-import { QuestionPane } from '../inbox/ui.solid.tsx'
+import { QuestionPane, ItemFollowUp } from '../inbox/ui.solid.tsx'
+import { AskAboutItem } from './item.solid.tsx'
 import { CardActions } from '../questions/ui.solid.tsx'
 import { UnderRow, Unlisted } from '../sidebar/ui.solid.tsx'
 import { PendingTurns, StoredTurn } from './turns.solid.tsx'
@@ -77,6 +78,7 @@ export default defineWebExtension({
     provide(Unlisted, sideChatForks),
     provide(CardActions, TalkItThrough),
     provide(QuestionPane, inboxSideChat),
+    provide(ItemFollowUp, AskAboutItem),
     provide(EmptyTranscript, ForkStart),
   ],
   tools: { side_chat_handoff: HandoffCall },

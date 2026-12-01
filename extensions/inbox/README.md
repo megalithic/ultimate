@@ -8,12 +8,20 @@ actions of its own.
 
 Another extension puts its own things to do in the Inbox (a command to run in a terminal, say) by providing the
 `InboxItems` point from its `web.solid.tsx`: `provide(InboxItems, () => items)`, where `items` is an accessor of
-`{ key, at, conversation?, tag, title, gist?, pane }[]`. `key` is unique across providers (`shell:12`), `at` when it
+`{ key, at, conversation?, tag, title, gist?, text?, pane }[]`. `key` is unique across providers (`shell:12`), `at` when it
 started waiting, `tag` the row's kind tag, `title` one line of inline Markdown (rendered without images in the
 reading pane, text only in the list), `pane` the reading pane's content below the title, its buttons included;
 with `conversation` the row names it and the pane offers **Open in branch**. Every provider's items count in the
 sidebar row and the To-dos' "For you" row too: they all read `Waiting` from `ui.solid.tsx`. A provider that throws is left
 out behind its inline error card. Items are entries keyed by string; a question's key is `message:<id>`.
+
+With Side chat enabled, `ItemFollowUp` adds **Ask #id about this…** below provided items with a `conversation`.
+It forks that conversation's last finished turn read-only, includes the title and optional `text`, and opens in the
+Inbox reading pane through `QuestionPane` (whose input includes the provided `item` as well as a question `message`).
+One fork stays open per item; reopening returns it. The closing summary returns to the item's conversation, or
+@ultimate if it was concluded. Ending with X or **Send answer** while the side chat has unsent composer text offers
+**Keep editing**, **Include draft** (quoted word for word in the summary), or **Leave it out**. Quiet endings and
+handoffs do not ask about drafts.
 
 ## Surface (`web.solid.tsx`)
 

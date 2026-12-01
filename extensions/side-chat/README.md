@@ -10,11 +10,15 @@ Side chat is a temporary fork you can type or talk to without interrupting the s
 
 A fork starts with the source's last completed input and answer, takes up the source's recent activity as it changes (each catch-up shows as a folded **caught up** line above the turn that took it up, and expands to the digest the model read), and gets its own prompt for thinking things through with you. It can read and do quick checks, but cannot edit files. If you ask it to hand work off, `side_chat_handoff` sends a brief to the source, to a branch on screen, or to another standing agent by `@name`. The brief links back to the chat. The chat stays open unless you ask it to hand off and close; then it ends after its closing reply without sending a second summary.
 
-The window's **X** ends the fork now (no confirmation); it also ends after 20 quiet minutes. If something was decided or left open beyond what was already handed off, a summary card goes back to the source without waking it. The window keeps the previous transcript and shows how it ended. The next typed or spoken turn starts a new fork and carries its summary forward.
+The window's **X** ends the fork now; it also ends after 20 quiet minutes. When X or **Send answer** would end a chat whose composer holds unsent text, a short line offers **Keep editing**, **Include draft**, or **Leave it out**. Including quotes that text verbatim under the summary, headed “The user's unsent draft, word for word:”; leaving it out does not send it. Quiet endings and handoffs do not ask about drafts. If something was decided or left open beyond what was already handed off, a summary card goes back to the source without waking it. The window keeps the previous transcript and shows how it ended. The next typed or spoken turn starts a new fork and carries its summary forward.
 
 ## Talk through a question
 
 **Talk it through** on an open question card forks the asker at the question's tool round. It opens the same Side chat window or shows it in the Inbox reading pane. The question stays pinned and can be folded. The two cards share their draft; the assistant may fill it with `draft_answers` but cannot send it. Review the draft and choose **Send answer**. That ends the fork, returns anything worth summarizing, and answers the card once. If the card was answered elsewhere in the meantime, nothing is sent twice.
+
+## Follow up on an Inbox item
+
+A provided Inbox item with a `conversation` shows **Ask #id about this…** beneath its content. This opens an independent, read-only fork of that conversation's last finished turn, with the item's title and optional `text`. Each item has at most one open fork; **Back to the side chat** reopens it in the Inbox pane without replacing the source's ordinary Side chat. It uses the same read-only tool gate as question chats. Its closing summary goes to that conversation, or to standing @ultimate if the conversation was concluded.
 
 ## Setup
 
