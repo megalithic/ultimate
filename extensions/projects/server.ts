@@ -126,7 +126,7 @@ async function namedOrigins(host: ExtensionHost, registry: ProjectInfo[]) {
   const roots = registry.flatMap(({ root, running, current }) =>
     root && (current || running) ? [root] : [],
   )
-  const answer = await names.names(roots).catch((error: unknown) => {
+  const answer = await Promise.try(() => names.names(roots)).catch((error: unknown) => {
     host.notice(`Project names: ${String(error)}`)
     return undefined
   })

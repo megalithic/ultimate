@@ -172,11 +172,22 @@ it('names each project its provider of projects.names knows, and none without a 
     ['other', undefined],
   ])
   expect(asked).toEqual([['/work/here', '/work/other']])
-  host.implement(Names, { names: async () => undefined })
-  expect(await named()).toEqual([
-    ['here', undefined],
-    ['other', undefined],
-  ])
+  const notices: string[] = []
+  Object.assign(host, { notice: (message: string) => void notices.push(message) })
+  for (const names of [
+    async () => undefined,
+    async () => Promise.reject(new Error('unread')),
+    () => {
+      throw new Error('broken')
+    },
+  ]) {
+    host.implement(Names, { names })
+    expect(await named()).toEqual([
+      ['here', undefined],
+      ['other', undefined],
+    ])
+  }
+  expect(notices).toEqual(['Project names: Error: unread', 'Project names: Error: broken'])
 })
 
 it('adds each machine in remotes with its own running projects, and lists one that does not answer as offline', async () => {
