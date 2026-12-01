@@ -41,7 +41,11 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     if (action === 'list') return Response.json({ result: harness.projects })
     if (action === 'stopped') return Response.json({ result: harness.stopped })
     if (action === 'start' || action === 'forget') {
-      const { args } = JSON.parse(init!.body as string) as { args: { home: string } }
+      if (action === 'start' && new Headers(init?.headers).get('x-ultimate-source') !== 'person')
+        return Response.json({ error: "Start is the user's" }, { status: 500 })
+      const { args } = JSON.parse(init!.body as string) as {
+        args: { home: string }
+      }
       harness.changes.push({
         action,
         home: args.home,
@@ -49,9 +53,13 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
       })
       if (action === 'forget')
         harness.stopped = harness.stopped.filter((project) => project.home !== args.home)
-      return Response.json({ result: action === 'start' ? { output: 'Starting on :4751' } : {} })
+      return Response.json({
+        result: action === 'start' ? { output: 'Starting on :4751' } : {},
+      })
     }
-    const { args } = JSON.parse(init!.body as string) as { args: { pinned?: boolean } }
+    const { args } = JSON.parse(init!.body as string) as {
+      args: { pinned?: boolean }
+    }
     if (
       args.pinned !== undefined &&
       (harness.failPinWrites || (harness.failUnpins && !args.pinned))
@@ -270,13 +278,12 @@ it('counts stopped rows, marks the hub, starts with output, and forgets without 
   expect(container.querySelectorAll('[data-project] .uppercase')).toHaveLength(2)
   expect(container.textContent).toContain('Stopped')
   await expectDistinctAgentNames(agent)
-  const start = agent.act({ steps: [{ ref: 'Start My App', action: 'press' }] })
+  container.querySelector<HTMLButtonElement>('[aria-label="Start My App"]')!.click()
   await advance(100)
-  expect((await start).ok).toBe(true)
   expect(container.querySelector('[data-project="my-app"]')?.textContent).toContain(
     'Starting on :4751',
   )
-  expect(harness.changes).toEqual([{ action: 'start', home: '/state/my-app', source: 'agent' }])
+  expect(harness.changes).toEqual([{ action: 'start', home: '/state/my-app', source: 'person' }])
   const forget = agent.act({
     steps: [
       { ref: 'Forget My App until it runs again (keeps its conversations)', action: 'press' },
@@ -540,8 +547,8 @@ it('opens the picker from the machine chip on a phone, groups machines, and star
   })
   await advance(100)
   expect(await started).toMatchObject({ ok: true })
-  expect(harness.changes).toEqual([{ action: 'start', home: '/state/old-app', source: 'agent' }])
-  expect(dialog.textContent).toContain('Starting on :4751')
+  expect(harness.changes).toEqual([])
+  expect(dialog.textContent).toContain("Start is the user's")
   resize(true)
   flush()
   expect(chip.textContent).toBe('studio')

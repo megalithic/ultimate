@@ -21,6 +21,10 @@ export function createDraftGuard(key: () => number | string | undefined) {
           const stop = cancel
           cancel = undefined
           if (choice === 'keep') return stop?.()
+          if (choice === 'include' && (key() !== at || composerDraft(at!)?.text !== text)) {
+            reject(new Error('Nothing was sent: your draft changed; review it and try again'))
+            return
+          }
           const who = writerNow()
           Promise.resolve(writingAs(who, () => go(choice === 'include' ? text : undefined))).then(
             resolve,

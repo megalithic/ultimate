@@ -8,6 +8,15 @@ import { actions, list, stopped } from '../server.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
 import { temp, createTestExtensionHost } from '../../../test/helpers.ts'
 
+it('refuses agent-sourced project starts through UI automation', async () => {
+  await expect(
+    actions.start({ home: '/h/old' }, {
+      by: { source: 'agent' },
+      caller: 'ui',
+    } as never),
+  ).rejects.toThrow("Start is the user's")
+})
+
 it('lists running projects with each one’s stats from its status, this one’s too, and one that fails without them', async () => {
   const asked: unknown[] = []
   const other = createServer((request, response) => {

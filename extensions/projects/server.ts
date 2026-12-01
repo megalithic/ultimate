@@ -378,6 +378,7 @@ export default function projects() {
 }
 
 export const pollActions = ['list', 'pin', 'stopped']
+export const userActions = ['start']
 
 export const actions = {
   list: implementAction(ListAction, (args, { host, signal }) =>
@@ -391,7 +392,8 @@ export const actions = {
     })
     return {}
   }),
-  start: implementAction(StartAction, async (args, { host }) => {
+  start: implementAction(StartAction, async (args, { host, by }) => {
+    if (by.source !== 'person') throw new Error("Start is the user's")
     const project = await stoppedProject(host, args)
     if (!project.root) throw new Error(`${project.name} has no folder on record`)
     return { output: await megaStart(project.root) }

@@ -499,8 +499,23 @@ it('X guards an unsent draft, keeps editing or includes it verbatim', async () =
   expect(getDraft(fork).get().text).toBe(draft)
   view.querySelector<HTMLButtonElement>('[aria-label="Close side chat"]')!.click()
   await settle()
+  getDraft(fork).set({ text: 'Changed since confirmation opened' })
   expect(
-    await agent.act({ steps: [{ ref: 'Include draft ending side chat #90', action: 'press' }] }),
+    await agent.act({
+      steps: [{ ref: 'Include draft ending side chat #90', action: 'press' }],
+    }),
+  ).toMatchObject({ ok: true })
+  await settle()
+  expect(harness.actions.filter((call) => call.name === 'end')).toHaveLength(0)
+  expect(view.textContent).toContain('your draft changed; review it and try again')
+  expect(getDraft(fork).get().text).toBe('Changed since confirmation opened')
+  getDraft(fork).set({ text: draft })
+  view.querySelector<HTMLButtonElement>('[aria-label="Close side chat"]')!.click()
+  await settle()
+  expect(
+    await agent.act({
+      steps: [{ ref: 'Include draft ending side chat #90', action: 'press' }],
+    }),
   ).toMatchObject({ ok: true })
   await settle()
   expect(harness.actions.find((call) => call.name === 'end')).toMatchObject({

@@ -16,7 +16,7 @@ import { context } from '../../../server/harness.ts'
 import { Metadata } from '../../../server/metadata.ts'
 import { Family } from '../../models/api.ts'
 import { Messages } from '../../messages/api.ts'
-import { Fork, Session } from '../server.ts'
+import { actions, Fork, Session } from '../server.ts'
 import { Profile } from '../../subagents/api.ts'
 import type { SideChatHandoff } from '../refs.ts'
 import { Calls } from '../../page-agent/server.ts'
@@ -221,15 +221,20 @@ it('item follow-ups reuse a read-only fork and quote an included draft to the so
   expect(JSON.stringify(f.requests.at(-1)!.messages)).toContain('SOURCE HISTORY')
   expect(JSON.stringify(f.requests.at(-1)!.messages)).toContain('Item details')
   expect((await f.action('item', { item, text: 'Again' })).data.result.conversation).toBe(id)
-  await f.turn({
-    source: id,
-    session: id,
-    key: 'blocked-item',
-    text: `CALL ${JSON.stringify({ name: 'codemode', args: { code: 'return 1' } })}`,
-  })
-  expect(JSON.stringify(f.requests.at(-1)!.messages.at(-1))).toContain(
-    'read-only: codemode is blocked',
-  )
+  const agent = await f.server.harness.snapshot(AgentDoc, id, context)
+  expect(agent?.tools).not.toEqual(expect.arrayContaining(['bash']))
+  expect(agent?.modelTools).toEqual(['read', 'memory', 'web_search', 'web_fetch'])
+  for (const name of ['bash', 'action', 'codemode']) {
+    await f.turn({
+      source: id,
+      session: id,
+      key: `blocked-item-${name}`,
+      text: `CALL ${JSON.stringify({ name, args: {} })}`,
+    })
+    expect(JSON.stringify(f.requests.at(-1)!.messages.at(-1))).toContain(
+      `Tool ${name} is not available`,
+    )
+  }
   const draft = '  Exact words\n\n> keep punctuation  '
   expect((await f.action('end', { source: id, fork: id, draft })).status).toBe(200)
   const summary = (await other.entries()).find((entry) => entry.kind === 'side-chat.summary')
@@ -254,6 +259,40 @@ it('item follow-ups reuse a read-only fork and quote an included draft to the so
   expect(entries.find((entry) => entry.kind === 'side-chat.summary')?.data).toMatchObject({
     from: nextId,
   })
+})
+
+it('item opening refuses an agent-sourced UI action', async () => {
+  await expect(
+    actions.item({}, { by: { source: 'agent' }, caller: 'ui' } as never),
+  ).rejects.toThrow("Opening an item side chat is the user's")
+})
+
+it.each([
+  ['first', 'different'],
+  ['first', undefined],
+  [undefined, 'second'],
+])('refuses a pending ending with a different draft (%s, %s)', async (draft, changed) => {
+  const f = await fixture()
+  const { id } = await f.turn({ key: 'pending-draft', text: 'DECIDE' })
+  const gate = f.holdSummary()
+  const first = f.action('end', { source: f.main, fork: id, draft })
+  try {
+    await until(() => f.summaries.length > 0)
+    const second = await f.action('end', {
+      source: f.main,
+      fork: id,
+      draft: changed,
+    })
+    expect(second.status).toBe(500)
+    expect(second.data.error).toContain(
+      draft === undefined
+        ? 'already ending without your draft'
+        : 'already ending with another draft',
+    )
+  } finally {
+    gate.resolve()
+    await first
+  }
 })
 
 it('two sources keep independent forks and last summaries; X preserves only its source summary, and an X on an ended fork leaves its successor open', async () => {
@@ -402,6 +441,16 @@ it('Talk it through forks the asker at the card, drafts without sending, then su
   expect(JSON.stringify(f.requests.at(-1)!.messages.at(-1))).toContain(
     'This side chat is read-only: codemode is blocked',
   )
+  await f.turn({
+    source: asker.source,
+    key: 'question-bash',
+    text: `CALL ${JSON.stringify({ name: 'bash', args: { command: 'true' } })}`,
+  })
+  expect(f.requests.at(-1)!.messages.at(-1)).toMatchObject({
+    role: 'toolResult',
+    toolName: 'bash',
+    isError: false,
+  })
   const answers = [
     { question: 'Colour?', answer: 'Teal' },
     { question: 'Why?', answer: 'calmer' },
