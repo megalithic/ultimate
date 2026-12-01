@@ -1,12 +1,12 @@
 import { defineWebExtension } from '@/sdk/solid'
-import { PhoneButton, Picker, pickerDialog } from './picker.solid.tsx'
+import { Picker, pickerDialog, TitlebarMachine } from './picker.solid.tsx'
 import { OpeningBar, Rail } from './rail.solid.tsx'
 
 export default defineWebExtension({
   slots: {
     'shell.rail': Rail,
     overlay: [OpeningBar, Picker],
-    'titlebar.right': [{ component: PhoneButton, phone: true }],
+    'titlebar.left': [{ component: TitlebarMachine, phone: true }],
   },
   commands: [
     {

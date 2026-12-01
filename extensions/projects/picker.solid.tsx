@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Check } from '@lucide/solid'
+import { Check, Laptop, Play } from '@lucide/solid'
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import {
@@ -18,24 +18,27 @@ import {
 import { Kbd } from '@/components/ui/kbd.solid.tsx'
 import {
   ROOT,
+  api,
   cn,
+  errorMessage,
   isMac,
   keepLast,
   prettyName,
   useAction,
   useDialog,
   usePageVisible,
+  useSystem,
   useViewport,
 } from '@/sdk/solid'
 import { ProjectSwatch } from '../sidebar/ui.solid.tsx'
 import { shownPort, target } from './links.web.ts'
-import { open, useAnotherRail } from './rail.solid.tsx'
-import { ListAction } from './refs.ts'
+import { open } from './rail.solid.tsx'
+import { ListAction, StartAction, StoppedAction } from './refs.ts'
 import { calmLine, problemLine } from './stats.web.ts'
 import type { RunningProject } from './refs.ts'
 
 export const pickerDialog = 'projects.picker'
-const PHONE_POLL_MS = 30_000
+const CHIP_POLL_MS = 30_000
 
 export function Picker() {
   const [shown, setShown] = useDialog(pickerDialog)
@@ -59,8 +62,38 @@ export function Picker() {
 }
 
 function Projects(props: { close: () => void }) {
-  const list = useAction(ListAction, null, { conversation: ROOT, onError: keepLast })
+  const list = useAction(ListAction, null, {
+    conversation: ROOT,
+    onError: keepLast,
+  })
+  const stopped = useAction(StoppedAction, null, {
+    conversation: ROOT,
+    onError: keepLast,
+  })
+  const [starting, setStarting] = createSignal<string>()
+  const [result, setResult] = createSignal('')
   const [query, setQuery] = createSignal('')
+  const stoppedProjects = createMemo(() => {
+    const terms = query().toLowerCase().split(/\s+/).filter(Boolean)
+    return (stopped.data() ?? []).filter((project) =>
+      terms.every((term) =>
+        `${prettyName(project.name)} ${project.name}`.toLowerCase().includes(term),
+      ),
+    )
+  })
+  const start = async (home: string) => {
+    setStarting(home)
+    setResult('')
+    try {
+      const { output } = await api.action(StartAction, { home })
+      setResult(output)
+      await Promise.all([list.refetch(), stopped.refetch()])
+    } catch (failure) {
+      setResult(errorMessage(failure))
+    } finally {
+      setStarting(undefined)
+    }
+  }
   const [highlight, setHighlight] = createSignal<string | null>()
   const projects = () => list.data() ?? []
   const family = createMemo(() => projects().map((project) => project.name))
@@ -81,9 +114,12 @@ function Projects(props: { close: () => void }) {
   )
   const highlighted = () => {
     const reached = highlight()
-    return targets().some((project) => project.url === reached)
+    const firstStopped = stoppedProjects().find((project) => project.root)
+    return targets().some((project) => project.url === reached) ||
+      stoppedProjects().some((project) => project.root && `start:${project.home}` === reached)
       ? reached
-      : ((targets().find((project) => !project.offline) ?? targets()[0])?.url ?? null)
+      : ((targets().find((project) => !project.offline) ?? targets()[0])?.url ??
+          (firstStopped ? `start:${firstStopped.home}` : null))
   }
   const go = (url: string, event: Event | undefined) => {
     const project = targets().find((item) => item.url === url)
@@ -111,7 +147,9 @@ function Projects(props: { close: () => void }) {
       class="[&_[data-slot=command-group-label]]:px-2 [&_[data-slot=command-group-label]]:pt-2 [&_[data-slot=command-group-label]]:pb-1 [&_[data-slot=command-group-label]]:font-mono [&_[data-slot=command-group-label]]:text-[10.5px] [&_[data-slot=command-group-label]]:tracking-wider [&_[data-slot=command-group-label]]:uppercase"
       filter={false}
       loop={false}
-      onAction={(value, details) => go(value, details.event)}
+      onAction={(value, details) =>
+        value.startsWith('start:') ? start(value.slice(6)) : go(value, details.event)
+      }
       onQueryChange={(next, details) => {
         if (details.reason === 'escape-key') return props.close()
         setQuery(next)
@@ -148,7 +186,30 @@ function Projects(props: { close: () => void }) {
             </CommandGroup>
           )}
         </For>
+        <Show when={stoppedProjects().length > 0}>
+          <CommandGroup heading="Stopped">
+            <For each={stoppedProjects()} keyed={(project) => project.home}>
+              {(project) => (
+                <CommandItem
+                  aria-label={`Start ${prettyName(project().name)} · ${project().home}`}
+                  class="gap-2 py-1 text-[13px] text-muted-foreground"
+                  disabled={!project().root || !!starting()}
+                  value={`start:${project().home}`}
+                >
+                  <Play aria-hidden="true" class="size-3.5 shrink-0" />
+                  <span class="min-w-0 flex-1 truncate">{prettyName(project().name)}</span>
+                  <span class="font-mono text-[11px]">
+                    {starting() === project().home ? 'starting…' : 'Start'}
+                  </span>
+                </CommandItem>
+              )}
+            </For>
+          </CommandGroup>
+        </Show>
       </CommandList>
+      <Show when={result()}>
+        <output class="px-3 py-2 text-[12px] text-muted-foreground">{result()}</output>
+      </Show>
       <div class="flex items-center gap-3 border-t border-border/70 px-3 py-1.5 text-[11px] text-muted-foreground pointer-coarse:hidden">
         <span>
           <Kbd>↵</Kbd> go
@@ -169,6 +230,7 @@ function Choice(props: { project: RunningProject; family: readonly string[]; rea
   const questions = () => props.project.questions ?? 0
   return (
     <CommandItem
+      aria-label={`Open ${prettyName(props.project.name)} · ${props.project.machine ?? 'This machine'} · ${props.project.url}`}
       class={cn(
         'gap-2 py-1 text-[13px] data-disabled:opacity-100',
         !here() && !props.reachable && 'data-disabled:opacity-45',
@@ -222,38 +284,35 @@ function Choice(props: { project: RunningProject; family: readonly string[]; rea
   )
 }
 
-export function PhoneButton() {
+export function TitlebarMachine() {
   const viewport = useViewport()
-  const anotherRail = useAnotherRail()
-  return (
-    <Show when={viewport() === 'phone' && !anotherRail()}>
-      <PhoneProjects />
-    </Show>
-  )
-}
-
-function PhoneProjects() {
+  const system = useSystem()
+  const machine = () => system()?.machine.hostname.split('.')[0]
   const [, setShown] = useDialog(pickerDialog)
   const visible = usePageVisible()
   const list = useAction(ListAction, null, {
     conversation: ROOT,
     onError: keepLast,
-    every: () => (visible() ? PHONE_POLL_MS : undefined),
+    every: () => (visible() ? CHIP_POLL_MS : undefined),
   })
   const projects = () => list.data() ?? []
   const waiting = () => projects().some((project) => (project.questions ?? 0) > 0)
   return (
-    <Show when={projects().length >= 2}>
+    <Show when={machine()}>
       <Button
-        aria-label="Open project picker"
-        class="relative -mr-1 size-6 text-muted-foreground hover:text-foreground"
+        aria-label={`Switch projects on ${machine()}`}
+        class="relative h-7 shrink-0 gap-1.5 px-2 font-mono text-[11.5px] text-muted-foreground active:bg-accent"
+        data-ui="project-switcher"
         onClick={() => setShown(true)}
-        size="icon"
+        size={null}
         variant="ghost"
       >
-        <ArrowLeftRight class="size-3.5" />
+        <Show when={viewport() !== 'phone'}>
+          <Laptop aria-hidden="true" class="size-3.5 shrink-0 opacity-60" />
+        </Show>
+        <span>{machine()}</span>
         <Show when={waiting()}>
-          <span class="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-400" />
+          <span class="absolute [inset-block-start:--spacing(0.5)] end-0.5 size-1.5 rounded-full bg-amber-400" />
         </Show>
       </Button>
     </Show>

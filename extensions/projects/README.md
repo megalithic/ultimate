@@ -15,6 +15,12 @@ A project switcher at the window's left edge and in ⌘K: every Ultimate running
 - **Picker:** ⌘K → "Go to project…" lists the same projects grouped by machine; type to filter by name or machine. Enter opens one in this tab, ⌘/Ctrl+Enter or ⌘/Ctrl-click in a new tab. Each entry shows the same stats under its name, problems on a second, amber line: the phone's way to see them. On a phone, which has no rail, a button in the title bar opens it, with an amber dot while a project waits on you; it reads the list every 30 s while the page is shown.
 - **Another rail wins:** when any other enabled extension fills `shell.rail` (a fleet switcher of your own, say), this one renders nothing and stops polling, so the window never shows two rails.
 
+## The machine in the title bar
+
+A machine chip in `titlebar.left`, after the project name, shows this machine's short hostname. Desktop adds a laptop icon; phones show the full short name without an icon. Clicking it opens the existing project picker on either layout. It replaces the phone-only title-bar button and keeps its amber waiting dot, polling every 30 s while the page is visible.
+
+The picker also includes a final **Stopped** group. Search filters these projects by name; **Start** runs the same `start { home }` action as the rail, displays its output or error, and refreshes both lists. Projects without a root cannot start.
+
 ## Files
 
 - `server.ts`

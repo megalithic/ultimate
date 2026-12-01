@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
+import type { SystemInfo } from '../../../../shared/protocol.ts'
 import type { RunningProject, StoppedProject } from '../../refs.ts'
 import { parseConversationId } from '../../../../lib/ids.shared.ts'
 
@@ -122,7 +123,7 @@ function setVisibility(state: DocumentVisibilityState) {
 
 import { registry, store } from '../../../../web/src/sdk/client.ts'
 import { OpeningBar, Rail } from '../../rail.solid.tsx'
-import { PhoneButton, Picker } from '../../picker.solid.tsx'
+import { TitlebarMachine, Picker } from '../../picker.solid.tsx'
 
 const agent = createAgent()
 beforeAll(() => vi.useFakeTimers())
@@ -478,8 +479,13 @@ it('groups other machines under their label, links them to their tailnet address
   expect(container.querySelector('[title="laptop"]')).not.toBeNull()
 })
 
-it('opens the picker from the phone button with the rail’s projects grouped by machine, the current one not offered', async () => {
+it('opens the picker from the machine chip on a phone, groups machines, and starts a stopped project', async () => {
   resize(false)
+  harness.stopped = [{ name: 'old-app', home: '/state/old-app', root: '/work/old-app' }]
+  harness.sources[0].send('system', {
+    machine: { hostname: 'studio.local', home: '/home/test' },
+    project: { root: '/work/ultimate', name: 'ultimate' },
+  } as unknown as SystemInfo)
   harness.projects = [
     ...harness.projects,
     {
@@ -492,13 +498,22 @@ it('opens the picker from the phone button with the rail’s projects grouped by
   ]
   const container = renderSolid(() => (
     <>
-      <PhoneButton />
+      <TitlebarMachine />
       <Picker />
     </>
   ))
   await advance(100)
-  container.querySelector<HTMLButtonElement>('[aria-label="Open project picker"]')!.click()
+  const chip = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Switch projects on studio"]',
+  )!
+  expect(chip.textContent).toBe('studio')
+  expect(chip.querySelector('svg')).toBeNull()
+  expect(chip.querySelector('.bg-amber-400')).not.toBeNull()
+  const opened = agent.act({
+    steps: [{ ref: 'Switch projects on studio', action: 'press' }],
+  })
   await advance(100)
+  expect(await opened).toMatchObject({ ok: true })
   const dialog = document.querySelector('[role="dialog"]')!
   expect(
     [...dialog.querySelectorAll('[data-slot="command-group"]')].map((group) =>
@@ -514,9 +529,23 @@ it('opens the picker from the phone button with the rail’s projects grouped by
       ['My App:4750', false],
     ],
     [['Game:4748', false]],
+    [['Old AppStart', false]],
   ])
   expect(dialog.textContent).toContain('This machine')
   expect(dialog.textContent).toContain('toweroffline')
+  expect(dialog.textContent).toContain('Stopped')
+  await expectDistinctAgentNames(agent)
+  const started = agent.act({
+    steps: [{ ref: 'Search projects', action: 'run', args: ['start:/state/old-app'] }],
+  })
+  await advance(100)
+  expect(await started).toMatchObject({ ok: true })
+  expect(harness.changes).toEqual([{ action: 'start', home: '/state/old-app', source: 'agent' }])
+  expect(dialog.textContent).toContain('Starting on :4751')
+  resize(true)
+  flush()
+  expect(chip.textContent).toBe('studio')
+  expect(chip.querySelector('svg')).not.toBeNull()
 })
 
 it('unfolds a row’s stats only after resting 400 ms on its swatch, swaps them at once to the next swatch, and folds them on leaving', async () => {
