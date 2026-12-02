@@ -173,6 +173,33 @@ it('turns every link on a card into one labelled target, skipping code blocks an
   ])
 })
 
+it('reads paths in prose and link destinations, reference links, and keeps explicit destinations whole', () => {
+  const text = [
+    'Logs in /tmp/report.md, notes [here](~/notes/report.md), [search](https://example.com/?q=why?).',
+    'Try [the preview][demo]; an [undefined][nope] reference stays text.',
+    '',
+    '[demo]: http://localhost:4799/',
+  ].join('\n')
+  expect(linksOf([text]).map((link) => link.label)).toEqual([
+    'report.md',
+    'report.md',
+    'example.com',
+    'Preview :4799',
+  ])
+  expect(
+    linksOf([text]).map((link) =>
+      link.kind === 'url' ? link.url : link.kind === 'path' ? link.path : '',
+    ),
+  ).toEqual([
+    '/tmp/report.md',
+    '~/notes/report.md',
+    'https://example.com/?q=why?',
+    'http://localhost:4799/',
+  ])
+  const card = arrange(inboxItems([ask(1, 1, { text })]))[0]
+  expect(card.group).toBe('test')
+})
+
 it('groups the list by what the user does, stale ones first in each group, and moves on in that order', () => {
   const day = 24 * 60 * 60_000
   const preview = ask(1, 5 * day, { text: 'Try http://localhost:4799/' })

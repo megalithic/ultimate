@@ -135,12 +135,22 @@ export type CardLink =
 const MAX_LINKS = 10
 const loopback = /^(?:localhost|127(?:\.\d+){3}|\[::1\])$/
 const localPath = /^(?:~|\/(?:Users|home|tmp|private))\/[^\s`'"<>|*]*[^\s`'"<>|*.,;:!?)]$/
-const pathInProse = /(?<![\w/~.-])~\/[^\s`'"<>|*()[\]]*[^\s`'"<>|*()[\].,;:!?]/g
+const pathInProse =
+  /(?<![\w/~.:-])(?:~|\/(?:Users|home|tmp|private))\/[^\s`'"<>|*()[\]]*[^\s`'"<>|*()[\].,;:!?]/g
+const trailingPunctuation = /[.,;:!?]+$/
+
+function decoded(path: string) {
+  try {
+    return decodeURI(path)
+  } catch {
+    return path
+  }
+}
 
 function urlLink(raw: string): CardLink | undefined {
   let url: URL
   try {
-    url = new URL(raw.replace(/[.,;:!?]+$/, ''))
+    url = new URL(raw)
   } catch {
     return undefined
   }
@@ -206,14 +216,27 @@ export function linksOf(
         })
     }
   }
+  const destination = (url: string) => {
+    if (localPath.test(url)) return add(pathLink(decoded(url)))
+    add(urlLink(url))
+  }
+  const definitions = new Map<string, string>()
+  const define = (node: Nodes) => {
+    if (node.type === 'definition') definitions.set(node.identifier, node.url)
+    if ('children' in node) for (const child of node.children) define(child)
+  }
   const visit = (node: Nodes) => {
     if (node.type === 'code' || node.type === 'html') return
-    if (node.type === 'link') return add(urlLink(node.url))
+    if (node.type === 'link') return destination(node.url)
+    if (node.type === 'linkReference') {
+      const url = definitions.get(node.identifier)
+      return url === undefined ? node.children.forEach(visit) : destination(url)
+    }
     if (node.type === 'inlineCode') {
       const code = node.value.trim()
       return add(
         /^https?:\/\//.test(code)
-          ? urlLink(code)
+          ? urlLink(code.replace(trailingPunctuation, ''))
           : localPath.test(code)
             ? pathLink(code)
             : undefined,
@@ -222,7 +245,12 @@ export function linksOf(
     if (node.type === 'text') return prose(node.value)
     if ('children' in node) for (const child of node.children) visit(child)
   }
-  for (const text of texts) visit(inline.parse(text))
+  for (const text of texts) {
+    const tree = inline.parse(text)
+    definitions.clear()
+    define(tree)
+    visit(tree)
+  }
   return [...found.values()]
 }
 
