@@ -85,7 +85,11 @@ export function Bubble(props: {
           {(reply, index) => (
             <AttachedAnswer
               answer={reply()}
-              dismissal={props.message?.state === 'dismissed' && index() === answers().length - 1}
+              dismissal={
+                props.message?.state === 'dismissed' &&
+                !props.message.closed &&
+                index() === answers().length - 1
+              }
             />
           )}
         </For>
