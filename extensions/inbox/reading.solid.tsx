@@ -17,8 +17,10 @@ import {
   api,
   cn,
   column,
+  errorMessage,
   events,
   formatAgo,
+  notify,
   showSurface,
   switchConversation,
   useCopy,
@@ -42,10 +44,11 @@ const openConversation = (conversation: ConversationId) => {
 function LinkButtons(props: { links: readonly CardLink[] }) {
   const reader = useEnabled('reader')
   const { copy } = useCopy()
-  const read = async (path: string) => {
-    const { absolute } = await api.action(GrantAction, { path })
-    events.emit('reader:open', { path: absolute })
-  }
+  const read = (path: string) =>
+    api.action(GrantAction, { path }).then(
+      ({ absolute }) => events.emit('reader:open', { path: absolute }),
+      (error: unknown) => notify({ level: 'info', message: errorMessage(error) }),
+    )
   const button = (link: CardLink) => {
     if (link.kind === 'url')
       return (
