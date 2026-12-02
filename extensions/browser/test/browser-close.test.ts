@@ -33,7 +33,7 @@ function makeMockBrowser(pid: number) {
       method === 'Browser.getVersion'
         ? getVersion()
         : { processInfo: [{ type: 'browser', id: pid }] },
-    detach: async () => {},
+    detach: vi.fn<() => Promise<void>>(async () => {}),
   }
   const browser = {
     newBrowserCDPSession: async () => cdp,
@@ -44,7 +44,7 @@ function makeMockBrowser(pid: number) {
     isConnected: () => true,
   } as unknown as Browser
   browserRef.current = browser
-  return { browser, closeBrowser, closeContext, getVersion }
+  return { browser, closeBrowser, closeContext, getVersion, detach: cdp.detach }
 }
 
 function makeHost() {
@@ -65,7 +65,11 @@ function makeHost() {
 const api = { output() {} } as unknown as ToolExecutionApi
 const call = { url: 'data:text/html,ok', steps: [], screenshot: false }
 
+const never = () => new Promise<never>(() => {})
+let hung = Promise.withResolvers<void>()
+
 beforeEach(() => {
+  hung = Promise.withResolvers<void>()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.stubEnv('ULTIMATE_CHROMIUM', process.execPath)
 })
@@ -76,8 +80,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const never = () => new Promise<never>(() => {})
-let hung = Promise.withResolvers<void>()
 const hangs = () => {
   hung.resolve()
   return never()
@@ -152,6 +154,47 @@ it('relaunches the browser once the third context is abandoned, after its runnin
   goto.resolve(null)
   await running
   expect(first.closeBrowser).toHaveBeenCalledOnce()
+})
+
+it('counts only abandoned contexts still open toward a relaunch', async () => {
+  const mock = makeMockBrowser(42425)
+  const late: (() => void)[] = []
+  mock.closeContext.mockImplementation(() => {
+    hung.resolve()
+    return new Promise<void>((closed) => late.push(closed))
+  })
+  const launch = vi.spyOn(chromium, 'launch').mockResolvedValue(mock.browser)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const { host, notices } = makeHost()
+  const tool = browserExtension(host).tools!.find((t) => t.name === 'browser')!
+
+  for (let slow = 1; slow <= 4; slow++) {
+    const stuck = tool.execute(call, api, context)
+    await afterCloseHangs(5_000)
+    await stuck
+    late.shift()!()
+  }
+  expect(notices).toEqual([])
+  expect(launch).toHaveBeenCalledOnce()
+  expect(mock.closeBrowser).not.toHaveBeenCalled()
+})
+
+it('keeps the browser when it answers Browser.getVersion but its CDP session never detaches', async () => {
+  const mock = makeMockBrowser(42426)
+  vi.spyOn(chromium, 'launch').mockResolvedValue(mock.browser)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const { host, notices } = makeHost()
+  const tool = browserExtension(host).tools!.find((t) => t.name === 'browser')!
+  await tool.execute(call, api, context)
+  mock.detach.mockImplementation(never)
+  mock.closeContext.mockImplementationOnce(hangs)
+
+  const stuck = tool.execute(call, api, context)
+  await afterCloseHangs(10_000)
+  expect((await stuck).isError).toBeFalsy()
+  expect(mock.getVersion).toHaveBeenCalledOnce()
+  expect(mock.closeBrowser).not.toHaveBeenCalled()
+  expect(notices).toEqual([])
 })
 
 it('relaunches at once when a context will not close and the browser stops responding', async () => {

@@ -131,7 +131,7 @@ async function responds(browser: Browser) {
   const ask = async () => {
     const cdp = await browser.newBrowserCDPSession()
     await cdp.send('Browser.getVersion')
-    await cdp.detach()
+    inProcess('a CDP session of the browser this process launched', cdp.detach().catch(meansNone))
   }
   return within(closeTimeoutMs, ask()).then(
     () => true,
@@ -743,13 +743,12 @@ export default function browserExtension(host: ExtensionHost) {
       )
       inProcess(
         'the abandoned context belongs to the browser this process launched',
-        closing.then(
-          () =>
-            console.warn(
-              `browser: an abandoned context of ${who} closed after ${Date.now() - started}ms`,
-            ),
-          meansNone,
-        ),
+        closing.then(() => {
+          usage.abandoned -= 1
+          console.warn(
+            `browser: an abandoned context of ${who} closed after ${Date.now() - started}ms`,
+          )
+        }, meansNone),
       )
       if (usage.abandoned >= abandonedContextsBeforeRelaunch)
         retire(
