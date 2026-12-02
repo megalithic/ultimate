@@ -6,7 +6,7 @@ import type {
   JsonObject,
 } from '@earendil-works/pi-durable'
 import { readFile, realpath } from 'node:fs/promises'
-import { existsSync, lstatSync, watch as watchDirectory } from 'node:fs'
+import { existsSync, lstatSync, realpathSync, watch as watchDirectory } from 'node:fs'
 import { compareExtensions, discoverExtensions, webFacet } from '../lib/discovery.ts'
 import {
   decisionRoot,
@@ -871,6 +871,7 @@ export async function loadExtensions(
       enqueue(() => reload())
       return
     }
+    if (!directory && !reachesAFacetOrTheBuild(file)) return
     enqueue(async () => {
       try {
         const selected = new Set<string>()
@@ -900,6 +901,21 @@ export async function loadExtensions(
         throw error
       }
     })
+  }
+  const realPathOrRemoved = (file: string) => {
+    try {
+      return realpathSync(file)
+    } catch {
+      return file
+    }
+  }
+  const reachesAFacetOrTheBuild = (file: string) => {
+    const path = relative(host.ultimateRoot, file)
+    return (
+      path.startsWith('lib/') ||
+      corePath(path) ||
+      !!vite.moduleGraph.getModulesByFile(realPathOrRemoved(file))?.size
+    )
   }
   const onStructure = (file: string) => {
     const directory = directories.find((root) => file.startsWith(root + '/'))

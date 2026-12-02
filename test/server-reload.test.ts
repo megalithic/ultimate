@@ -293,11 +293,12 @@ export const actions = {
     const { server, options } = await fixture(true)
     const stream = await attach(server)
     const loaded = server.host.build().extensions.counter
-    await writeFile(join(options.ultimateRoot, 'shared/landed.ts'), 'export const landed = 1\n')
-    await writeFile(
-      join(options.ultimateRoot, 'extensions/counter/value.ts'),
-      "export const value = 'new'",
-    )
+    const landed = join(options.ultimateRoot, 'shared/landed.ts')
+    await writeFile(landed, 'export const landed = 1\n')
+    server.vite.watcher.emit('add', landed)
+    const value = join(options.ultimateRoot, 'extensions/counter/value.ts')
+    await writeFile(value, "export const value = 'new'")
+    server.vite.watcher.emit('change', value)
     await until(() =>
       stream.events.some(
         (event) =>
@@ -306,12 +307,39 @@ export const actions = {
       ),
     )
     expect(server.host.build().extensions.counter).toBe(loaded)
-    await rm(join(options.ultimateRoot, 'shared/landed.ts'))
+    await rm(landed)
+    server.vite.watcher.emit('unlink', landed)
     await until(() => server.host.build().extensions.counter !== loaded)
     const installed = server.host.registry.snapshot().extension('counter')!
     const section = installed.sections![0]
     expect(await section.render({} as Parameters<typeof section.render>[0], context)).toBe('new')
     await stream.close()
+  })
+  it('reloads a changed extension promptly after a worktree under the clone writes many files', async () => {
+    const prepared = { count: 0 }
+    ;(globalThis as { testPrepared?: typeof prepared }).testPrepared = prepared
+    const { server, options } = await fixture(true, {
+      counted: `import { defineExtension } from '@earendil-works/pi-durable'
+export default host => {
+  host.onBeforeLoad(async () => { globalThis.testPrepared.count++ })
+  return defineExtension({ name: 'counted' })
+}`,
+    })
+    const entry = () => server.extensions.info().find((extension) => extension.name === 'counter')!
+    const loaded = entry().server!.loadedAt
+    const before = prepared.count
+    const worktree = join(options.ultimateRoot, '.worktrees/branch')
+    await mkdir(join(worktree, 'extensions/counter'), { recursive: true })
+    for (let index = 0; index < 500; index++) {
+      const file = join(worktree, `extensions/counter/file-${index}.ts`)
+      await writeFile(file, 'export {}')
+      server.vite.watcher.emit('change', file)
+    }
+    const value = join(options.ultimateRoot, 'extensions/counter/value.ts')
+    await writeFile(value, "export const value = 'new'")
+    server.vite.watcher.emit('change', value)
+    await until(() => entry().server!.loadedAt !== loaded)
+    expect(prepared.count - before).toBeLessThan(5)
   })
   it('loads no extension while an onBeforeLoad callback still waits, such as for an install', async () => {
     const install = { installed: true, waiting: 0, finish: () => {} }

@@ -22,6 +22,8 @@ Ultimate; [extensions/lineage/README.md](extensions/lineage/README.md) has the m
 | `server/`, `shared/`              | Core plumbing: harness, storage, API, Vite hookup                                                                                                                                                     | Its landing restarts the host by itself. A new process boots and type-checks next to the old one; if it fails you get the error and the old process keeps running. If it succeeds, the run resumes in the new process. |
 | `bin/`                            | The supervisor                                                                                                                                                                                        | Only a human restart (`pnpm start`) applies it. Keep it tiny and change it rarely.                                                                                                                                     |
 
+`system().build.history` shows when a server-side reload actually happened, and what it changed.
+
 Put behaviour in `extensions/` rather than `server/` whenever you can: it reloads without a restart. The browser runs a
 production bundle (`server/web.ts`): a change to `web/` or a browser facet rebuilds it in a short-lived child process, and
 every open page reloads onto the new bundle, resuming the view, drafts, reading position and caret it left; with no
