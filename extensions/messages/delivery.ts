@@ -59,6 +59,7 @@ export function delivery(host: ExtensionHost) {
       fromLabel: string
       toLabel: string
       reply?: { message: Message; failed: boolean; stopped?: boolean }
+      answersReplaced?: number
     },
     | { phase: 'deliver'; submission?: SubmissionId }
     | { phase: 'settled' }
@@ -105,9 +106,10 @@ export function delivery(host: ExtensionHost) {
 
         const serves = await host.harness().commit((tx) => servesLine(tx, m.from, m.to), ctx)
 
+        const replaced = task.input.answersReplaced
         const answeredQuestionLabel =
           m.from === 'user' && m.re !== undefined
-            ? `Answer to message ${m.re}${m.open ? `; questions ${m.open.join(', ')} are still open on the card, unanswered` : ''}:\n`
+            ? `Answer to message ${m.re}${replaced === undefined ? '' : `, which your message ${replaced} replaced`}${m.open ? `; questions ${m.open.join(', ')} are still open on the card, unanswered` : ''}:\n`
             : ''
         const body = task.input.note
           ? `Note from ${task.input.fromLabel} (one-way update, no answer goes back):\n${m.text}${serves}`

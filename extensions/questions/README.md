@@ -37,7 +37,10 @@ settles it for them from what they said in its chat (messages' `settle`; the car
 you"), which answers only the questions its text names, or all of them when it names none. The message stores what
 is answered (`answered`, by question index), and each reply lists the numbers still `open`; the asker reads them
 before the reply. Typed input, answers to other messages and agent messages leave it open. While it is open, messages starts each of the asker's runs
-with a line listing it by its questions (see [Messages](../messages/README.md)).
+with a line listing it by its questions (see [Messages](../messages/README.md)). A conversation that is not a standing
+agent keeps one open card: its next `ask` replaces the open one, which leaves the Inbox but stays answerable in the
+transcript ("replaced by a newer question · you can still answer it", no Dismiss), and concluding the conversation
+closes both ("closed when this conversation was concluded").
 
 ## Card
 

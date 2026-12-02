@@ -57,6 +57,7 @@ import { landingPending, pendingLandingCards, Workspaces } from '../../workspace
 import { actions as conversationActions } from '../../conversations/server.ts'
 import { concludedIn } from '../../conversations/projection.ts'
 import { UiState } from '../../../shared/ui-state.ts'
+import { Concluded } from '../../conversations/api.ts'
 
 const homes: string[] = []
 const hosts: OpenHost[] = []
@@ -1808,6 +1809,53 @@ it('points a branch question and its answer at the standing agent that started t
   expect(await kinds(triage.id)).toContain('board.asked')
   expect(await kinds(ROOT_CONVERSATION_ID)).not.toContain('board.asked')
   expect(await kinds(ROOT_CONVERSATION_ID)).not.toContain('board.answered')
+})
+it('keeps one open card per branch: a new ask replaces the old one, still answerable, and conclusion closes both', async () => {
+  const f = await fixture()
+  const b = await branched(f)
+  const ask = async (text: string) => {
+    await b.later(
+      'SEND ' +
+        JSON.stringify({ to: 'user', text, questions: [{ text: `${text}?`, kind: 'confirm' }] }),
+    )
+    return (await b.from()).findLast((m) => m.to === 'user')!
+  }
+  const message = async (id: number) => (await f.log())!.messages.find((m) => m.id === id)
+  const open = async () => (await f.service().openQuestions(context)).map((q) => q.message)
+
+  const first = await ask('First')
+  const second = await ask('Second')
+  expect(await message(first.id)).toMatchObject({
+    state: 'dismissed',
+    closed: { replacedBy: second.id },
+  })
+  expect(await open()).toEqual([second.id])
+  await expect(f.service().dismiss(first.id, context)).rejects.toThrow('no longer open')
+
+  await f.service().answer(first.id, '1: Yes', context)
+  await b.settled()
+  expect(await message(first.id)).toMatchObject({ state: 'answered' })
+  expect(f.observed).toContainEqual(
+    expect.stringContaining(
+      `Answer to message ${first.id}, which your message ${second.id} replaced:\n1: Yes`,
+    ),
+  )
+  expect(f.transcripts.join('\n')).toContain(`It replaces your open question (message ${first.id})`)
+
+  const third = await ask('Third')
+  expect(await open()).toEqual([third.id])
+  await f.opened.harness.commit(async (tx) => {
+    const ui = await tx.doc(UiState, ROOT_CONVERSATION_ID)
+    ui['ext.conversations.concluded'] = [b.id]
+    await f.host.emit(tx, Concluded, { conversations: [b.id as ConversationId], by: 'user' })
+  }, context)
+  await f.reactorsSettled()
+  for (const id of [second.id, third.id])
+    expect(await message(id)).toMatchObject({ state: 'dismissed', closed: { concluded: true } })
+  expect(await open()).toEqual([])
+  expect((await f.log())!.messages.filter((m) => m.to === b.id && m.from === 'user')).toHaveLength(
+    1,
+  )
 })
 it('forwards images into a new branch with its prompt', async () => {
   const f = await fixture()
