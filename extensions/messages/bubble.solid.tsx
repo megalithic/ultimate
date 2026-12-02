@@ -37,9 +37,19 @@ export function Bubble(props: {
     const state = status()
     return state === 'sending'
       ? !writing()
-      : state === 'yours' || state === 'failed' || state === 'stopped' || state === 'dismissed'
+      : state === 'yours' ||
+          state === 'failed' ||
+          state === 'stopped' ||
+          state === 'dismissed' ||
+          state === 'replaced' ||
+          state === 'closed'
   }
-  const statusLabel = () => (status() === 'yours' ? 'awaiting your reply' : status())
+  const statusLabels: Record<string, string> = {
+    yours: 'awaiting your reply',
+    replaced: 'replaced by a newer question · you can still answer it',
+    closed: 'closed when this conversation was concluded',
+  }
+  const statusLabel = () => statusLabels[status() ?? ''] ?? status()
   return (
     <section
       class="group/bubble mt-2 w-full min-w-0"
@@ -75,7 +85,11 @@ export function Bubble(props: {
           {(reply, index) => (
             <AttachedAnswer
               answer={reply()}
-              dismissal={props.message?.state === 'dismissed' && index() === answers().length - 1}
+              dismissal={
+                props.message?.state === 'dismissed' &&
+                !props.message.closed &&
+                index() === answers().length - 1
+              }
             />
           )}
         </For>

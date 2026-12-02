@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web'
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card.solid.tsx'
 import { Toggle } from '@/components/ui/toggle.solid.tsx'
 import { cn, PromptBox } from '@/sdk/solid'
 import type { Question } from '../messages/refs.ts'
@@ -12,6 +13,7 @@ import type { Draft } from './state.web.ts'
 const mark =
   'size-3 transition-[scale,opacity] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] starting:scale-40 starting:opacity-0'
 const ring = 'outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
+const reasoning = 'text-xs! leading-relaxed! tracking-normal! text-foreground/85'
 
 const optionClass =
   'group/option flex h-auto min-h-9 w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] leading-snug font-normal whitespace-normal motion-safe:active:scale-[0.995] max-md:min-h-11'
@@ -262,39 +264,41 @@ export function QuestionItem(props: {
       <Show
         when={props.current}
         fallback={
-          <Button
-            aria-label={`Open ${name()}: ${line()}`}
-            aria-expanded="false"
-            disabled={props.disabled}
-            onClick={() => props.onOpen()}
-            class={cn(
-              'flex h-auto w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left font-normal whitespace-normal hover:bg-muted/40',
-              ring,
-            )}
-            size={null}
-            variant={null}
-          >
-            {badge()}
-            <span class="min-w-0 shrink truncate text-[13px] leading-snug text-foreground/85">
-              {line()}
-            </span>
-            <span
+          <Folded detail={props.question.detail} name={name()}>
+            <Button
+              aria-label={`Open ${name()}: ${line()}`}
+              aria-expanded="false"
+              disabled={props.disabled}
+              onClick={() => props.onOpen()}
               class={cn(
-                'ms-auto flex items-center gap-1.5 font-mono text-[11px]',
-                words()
-                  ? 'min-w-0 shrink-[2] text-muted-foreground'
-                  : 'shrink-0 text-muted-foreground/60',
+                'flex h-auto w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left font-normal whitespace-normal hover:bg-muted/40',
+                ring,
               )}
+              size={null}
+              variant={null}
             >
-              <Show when={words()} fallback={<span class="whitespace-nowrap">not answered</span>}>
-                <span class="shrink-0 text-brand">{tag()}</span>
-                <span class="truncate font-sans text-xs text-foreground/80">{words()}</span>
-                <Show when={props.sent}>
-                  <span class="shrink-0">· sent</span>
+              {badge()}
+              <span class="min-w-0 shrink truncate text-[13px] leading-snug text-foreground/85">
+                {line()}
+              </span>
+              <span
+                class={cn(
+                  'ms-auto flex items-center gap-1.5 font-mono text-[11px]',
+                  words()
+                    ? 'min-w-0 shrink-[2] text-muted-foreground'
+                    : 'shrink-0 text-muted-foreground/60',
+                )}
+              >
+                <Show when={words()} fallback={<span class="whitespace-nowrap">not answered</span>}>
+                  <span class="shrink-0 text-brand">{tag()}</span>
+                  <span class="truncate font-sans text-xs text-foreground/80">{words()}</span>
+                  <Show when={props.sent}>
+                    <span class="shrink-0">· sent</span>
+                  </Show>
                 </Show>
-              </Show>
-            </span>
-          </Button>
+              </span>
+            </Button>
+          </Folded>
         }
       >
         <div class="flex w-full items-start gap-2.5 px-2.5 py-2">
@@ -318,6 +322,21 @@ export function QuestionItem(props: {
       >
         <div class="min-h-0 overflow-hidden" inert={!props.current}>
           <div class="px-2.5 pt-0.5 pb-2.5 @container">
+            <Show when={props.question.detail}>
+              {(detail) => (
+                <div
+                  class="mb-2 flex min-w-0 flex-col rounded-md border border-border/70 bg-background/70"
+                  data-question-detail
+                >
+                  <div class="border-b border-border/60 px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
+                    why · question {number()}
+                  </div>
+                  <div class="max-h-48 min-w-0 overflow-auto px-2.5 py-2">
+                    <Markdown class={reasoning} text={detail()} />
+                  </div>
+                </div>
+              )}
+            </Show>
             <Show
               when={props.question.kind !== 'text'}
               fallback={field(props.question.placeholder ?? 'Your answer…')}
@@ -357,6 +376,40 @@ export function QuestionItem(props: {
   )
 }
 
+function Folded(props: { detail?: string; name: string; children: JSX.Element }) {
+  const [open, setOpen] = createSignal(false)
+  return (
+    <Show when={props.detail} fallback={props.children}>
+      {(detail) => (
+        <HoverCard closeDelay={100} delay={600} open={open()} onOpenChange={setOpen}>
+          <HoverCardTrigger
+            aria-label={`Reasoning for ${props.name}`}
+            class="flex w-full min-w-0"
+            onKeyDown={() => setOpen(false)}
+            render={(trigger) => <span {...trigger} />}
+          >
+            {props.children}
+          </HoverCardTrigger>
+          <HoverCardContent
+            align="start"
+            class="w-80 p-0"
+            collisionPadding={8}
+            data-question-detail
+            side="bottom"
+          >
+            <p class="border-b border-border/50 px-3 py-1.5 font-mono text-[10px] break-words text-muted-foreground">
+              why · {props.name}
+            </p>
+            <div class="max-h-72 overflow-auto px-3 py-2">
+              <Markdown class={reasoning} text={detail()} />
+            </div>
+          </HoverCardContent>
+        </HoverCard>
+      )}
+    </Show>
+  )
+}
+
 function Scale(props: {
   question: Question
   draft?: Draft
@@ -376,7 +429,9 @@ function Scale(props: {
               aria-label={`Rating ${step().label} · ${props.name}`}
               disabled={props.disabled}
               onClick={() => props.onSelect(index)}
-              style={{ 'transition-delay': value() >= index ? `${index * 20}ms` : undefined }}
+              style={{
+                'transition-delay': value() >= index ? `${index * 20}ms` : undefined,
+              }}
               class={cn(
                 'h-9 min-w-0 flex-1 rounded-md border font-mono text-[13px] transition-[background-color,border-color,color,scale] duration-150 motion-safe:active:scale-95 max-md:h-11',
                 ring,

@@ -28,6 +28,8 @@ import { Standing, SubagentsApi } from '../subagents/api.ts'
 import { LineageApi, Replies } from '../lineage/api.ts'
 import { Judgements, Messages, MessagesApi, MessageSent } from './api.ts'
 import type { AnswerScope } from './api.ts'
+import type { Message } from './api.ts'
+import { answerable } from '../../lib/message-state.shared.ts'
 import { gist, openQuestion, openQuestionsNote, questionsParameter } from './questions.ts'
 import { callerOf } from './caller.shared.ts'
 import { AskAnswers, answerText } from './answer.ts'
@@ -88,10 +90,15 @@ const EndRun = defineTask<null, { phase: 'end' }, { terminate: true }>({
 export { gist, openQuestionsNote } from './questions.ts'
 export const docs = [Messages, Started, Serving, Judgements]
 
-async function openMessage(host: ExtensionHost, messageId: number, ctx: Context) {
+async function openMessage(
+  host: ExtensionHost,
+  messageId: number,
+  ctx: Context,
+  takes: (message: Message) => boolean,
+) {
   const log = await host.harness().snapshot(Messages, ROOT_CONVERSATION_ID, ctx)
   const message = log?.messages.find((m) => m.id === messageId)
-  if (!message || !openQuestion(message)) throw new Error('These questions are no longer open')
+  if (!message || !takes(message)) throw new Error('These questions are no longer open')
   return message
 }
 
@@ -111,7 +118,7 @@ async function answer(
     const id = await receiptOf(host, options.call, ctx)
     if (id !== undefined) return id
   }
-  const message = await openMessage(host, messageId, ctx)
+  const message = await openMessage(host, messageId, ctx, answerable)
 
   const settledOwnQuestionWithoutWake =
     options.via !== undefined && message.from === options.via.primary
@@ -151,7 +158,7 @@ async function dismiss(
     const id = await receiptOf(host, options.call, ctx)
     if (id !== undefined) return id
   }
-  const message = await openMessage(host, messageId, ctx)
+  const message = await openMessage(host, messageId, ctx, openQuestion)
   const { reason, call, ...rest } = options
 
   return send(
@@ -160,8 +167,8 @@ async function dismiss(
     {
       to: `#${message.from}`,
       text: reason
-        ? `Your question (message ${messageId}) is closed without an answer: ${reason}\nAsk again only if it still matters.`
-        : `The user dismissed your question (message ${messageId}): ${gist(message)}\nIt is closed without an answer; ask again only if it still matters.`,
+        ? `Your question (message ${messageId}) is closed without an answer: ${reason}\nDo not ask it again unless that reason asks you to.`
+        : `The user dismissed your question (message ${messageId}): ${gist(message)}\nA dismissal is final: do not ask it again, in any words. Decide yourself and go on; send further updates one-way (reply: false).`,
       reply: false,
       re: messageId,
       dismiss: true,
@@ -265,6 +272,15 @@ export default function messages(host: ExtensionHost) {
     [Concluded],
     async (tx, event) => {
       if (!Concluded.is(event)) return
+      for (const m of (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages)
+        if (
+          typeof m.from === 'number' &&
+          event.data.conversations.includes(m.from) &&
+          answerable(m)
+        ) {
+          m.state = 'dismissed'
+          m.closed = { concluded: true }
+        }
       await branchesConcluded(host, tx, event.data.conversations, event.data.by, event.id)
     },
     { from: 'now' },
@@ -563,7 +579,7 @@ export default function messages(host: ExtensionHost) {
       defineTool({
         name: ASK,
         description:
-          'Ask the user a decision or an approval with an answer card. text explains, questions decide. It is your final answer: the run ends after this tool round, and the text also reaches whoever woke you. images forwards screenshots from your conversation. Their answer arrives as your next input.',
+          'Ask the user a decision or an approval with an answer card. text is the situation in a few lines; questions decide, each with its own reasoning, tradeoffs and evidence in its detail, written once there and not in text. It is your final answer: the run ends after this tool round, and the text also reaches whoever woke you. images forwards screenshots from your conversation. Their answer arrives as your next input. Unless you are a standing agent, a new ask replaces your open one, so put in everything that still needs their decision.',
         parameters: obj({
           text: str({ minLength: 1 }),
           questions: questionsParameter,
@@ -592,9 +608,26 @@ export default function messages(host: ExtensionHost) {
               ),
               ctx,
             ))
+          const replaced =
+            (await api.memo<number[]>('replaced', ctx)) ??
+            (await api.memo(
+              'replaced',
+              (
+                (await host.harness().snapshot(Messages, ROOT_CONVERSATION_ID, ctx))?.messages ?? []
+              ).flatMap((m) =>
+                m.closed && 'replacedBy' in m.closed && m.closed.replacedBy === id ? [m.id] : [],
+              ),
+              ctx,
+            ))
+          const closing = replaced.length
+            ? ` It replaces your open question${replaced.length === 1 ? '' : 's'} (message ${replaced.join(', ')}), which no longer wait${replaced.length === 1 ? 's' : ''} on the user.`
+            : ''
           return {
             output: [
-              { type: 'text', text: `Asked as message ${id}. Your run ends with this round.` },
+              {
+                type: 'text',
+                text: `Asked as message ${id}.${closing} Your run ends with this round.`,
+              },
             ],
           }
         },

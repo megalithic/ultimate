@@ -9,6 +9,7 @@ type Question = {
   text: string
   kind: 'choice' | 'multi' | 'confirm' | 'text' | 'scale'
   ref?: string // the message's own number, "2"
+  detail?: string // Markdown: this question's reasoning
   options?: {
     label: string
     key?: string
@@ -36,13 +37,20 @@ settles it for them from what they said in its chat (messages' `settle`; the car
 you"), which answers only the questions its text names, or all of them when it names none. The message stores what
 is answered (`answered`, by question index), and each reply lists the numbers still `open`; the asker reads them
 before the reply. Typed input, answers to other messages and agent messages leave it open. While it is open, messages starts each of the asker's runs
-with a line listing it by its questions (see [Messages](../messages/README.md)).
+with a line listing it by its questions (see [Messages](../messages/README.md)). A conversation that is not a standing
+agent keeps one open card: its next `ask` replaces the open one, which leaves the Inbox but stays answerable in the
+transcript ("replaced by a newer question · you can still answer it", no Dismiss), and concluding the conversation
+closes both ("closed when this conversation was concluded").
 
 ## Card
 
 Under the outgoing `message` card in the asker's transcript, through messages’ `MessageAnswers` point. One question is
 open at a time, its text rendered as Markdown (code blocks highlighted, with copy); the others fold to their text's
-first line with their answer (`1b drop them`) or “not answered”, and a dot per question shows progress. Kinds: `choice` (one option), `multi` (any), `confirm` (Yes/No), `scale` (numbered steps with end
+first line with their answer (`1b drop them`) or “not answered”, and a dot per question shows progress. A question's
+`detail` (its reasoning, written once there rather than in the message text) shows under the open question in a
+bordered box headed `why · question N`, height-capped and scrolling inside so the options stay in view; on a folded
+question it opens in a hover card after 600 ms of hover or keyboard focus, closing at the first key so the card's keys
+keep working. Phones see it on the open question. Kinds: `choice` (one option), `multi` (any), `confirm` (Yes/No), `scale` (numbered steps with end
 labels) and `text` (a field); options offer “Something else…” with an inline field, and an option's Markdown `preview`
 shows beside the options for the hovered or chosen one. Recommended options (@ultimate's picks, also on a branch's card) carry a “my pick” chip and
 a brand-tinted border but start unchosen: nothing counts as answered until the user chooses, and the preview shows the

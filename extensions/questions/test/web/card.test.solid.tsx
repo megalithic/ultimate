@@ -525,3 +525,47 @@ it('holds Send while a note’s file uploads, then sends it to the asker as an a
   ])
   await registry.setLoaders({})
 })
+
+it('shows a question’s reasoning under it when open and in a hover card when folded, closed by the card’s keys', async () => {
+  const reasoned: Message = {
+    ...message,
+    id: 14,
+    questions: [
+      { ...message.questions![0], detail: 'The **sidebar** keeps the composer clear.' },
+      { text: 'Land it?', kind: 'confirm', detail: 'Checks pass on the branch.' },
+      { text: 'Anything else?', kind: 'text' },
+    ],
+  }
+  const card = renderSolid(() => (
+    <MessageQuestions message={reasoned} keys={true} withActions={false} />
+  ))
+  const inline = () => card.querySelectorAll('fieldset[data-current] [data-question-detail]')
+  expect(inline()).toHaveLength(1)
+  expect(inline()[0].textContent).toContain('why · question 1')
+  expect(inline()[0].querySelector('strong')?.textContent).toBe('sidebar')
+  expect(card.querySelector('[data-question="2"] [data-question-detail]')).toBeNull()
+  expect(card.querySelector('[aria-label="Reasoning for question 3 · message 14"]')).toBeNull()
+
+  const trigger = agent.snapshot().find((e) => e.label === 'Reasoning for question 2 · message 14')
+  expect(trigger).toBeDefined()
+  const opened = agent.act({ steps: [{ ref: trigger!.ref, action: 'setOpen', args: [true] }] })
+  await vi.advanceTimersByTimeAsync(100)
+  flush()
+  expect(await opened).toMatchObject({ ok: true })
+  const hover = () => document.querySelector('[data-slot="hover-card-content"][data-open]')
+  expect(hover()?.textContent).toContain('why · question 2 · message 14')
+  expect(hover()?.textContent).toContain('Checks pass on the branch.')
+
+  card
+    .querySelector<HTMLButtonElement>('[aria-label="Open question 2 · message 14: Land it?"]')!
+    .dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true, cancelable: true }))
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+  expect(hover()).toBeNull()
+  expect(
+    card
+      .querySelector('[aria-label="Option 2 · Status line · question 1 · message 14"]')
+      ?.hasAttribute('data-selected'),
+  ).toBe(true)
+  await uiState.flush()
+})

@@ -28,6 +28,12 @@ export const questionsParameter = arr(
       description:
         'The question in one short plain line. Code, commands, snippets and what to paste back go in the message text, which renders as Markdown with highlighted, copyable code blocks.',
     }),
+    detail: opt(
+      str({
+        description:
+          "Markdown: this question's reasoning, tradeoffs and evidence, shown with the question on the card. Put it here, not in the message text.",
+      }),
+    ),
     kind: strEnum(['choice', 'multi', 'confirm', 'text', 'scale']),
     ref: opt(str({ pattern: '^\\d+$', description: 'Its number, "2".' })),
     options: opt(arr(optionSchema)),
@@ -65,6 +71,7 @@ export function checkQuestions(questions: Question[]): Question[] {
       text,
       kind: question.kind,
       ...(question.ref ? { ref: question.ref } : {}),
+      ...(question.detail?.trim() ? { detail: question.detail.trim() } : {}),
     }
     if (question.kind === 'choice' || question.kind === 'multi') {
       const options = (question.options ?? []).map(
@@ -148,8 +155,9 @@ export const gist = (message: Pick<Message, 'text' | 'questions' | 'answered'>) 
 }
 
 export async function openQuestionsNote(tx: Tx, conversationId: ConversationId, now: number) {
-  const canSettleEveryOpenQuestion =
-    (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate === conversationId
+  const standing = await tx.doc(Standing, ROOT_CONVERSATION_ID)
+  const canSettleEveryOpenQuestion = standing.ultimate === conversationId
+  const keepsOneCard = !Object.values(standing).includes(conversationId)
   const open = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages.filter(
     (m) => openQuestion(m) && (canSettleEveryOpenQuestion || m.from === conversationId),
   )
@@ -162,7 +170,7 @@ export async function openQuestionsNote(tx: Tx, conversationId: ConversationId, 
     )
     .join(
       '\n',
-    )}${canSettleEveryOpenQuestion ? `\nWhen the user decides one in your chat, settle it with tools.action({extension: 'messages', action: 'settle', args: { messageId, text }}); a text that names questions by number ("2: …", "1b") settles only those.` : ''}`
+    )}${canSettleEveryOpenQuestion ? `\nWhen the user decides one in your chat, settle it with tools.action({extension: 'messages', action: 'settle', args: { messageId, text }}); a text that names questions by number ("2: …", "1b") settles only those.` : ''}${keepsOneCard ? '\nA new ask replaces it: put in what still needs their decision.' : ''}`
   const perInputCacheReminder = {
     kind: 'board.open',
     data: { ids: open.map((m) => m.id) },

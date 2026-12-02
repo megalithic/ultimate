@@ -4,7 +4,8 @@ import { Show, createMemo } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { Card, ROOT, cn, useConversation, useDocOf } from '@/sdk/solid'
 import { openMessage, Stamp, useAccentOf } from './card-parts.solid.tsx'
-import { openQuestion } from './data.web.ts'
+import { closedWord, openQuestion } from './data.web.ts'
+import { answerable } from '../../lib/message-state.shared.ts'
 import { AnsweredEntry, AskedEntry } from './entries.shared.ts'
 import { MessagesDoc } from './refs.ts'
 import type { QuestionNotice } from './refs.ts'
@@ -32,8 +33,11 @@ function Pointer(props: { asked: QuestionNotice }) {
   const accent = useAccentOf(() => props.asked.from)
   const state = () => {
     const result = outcome()
-    if (!result) return undefined
-    if (open()) return 'partly answered'
+    const asked = message()
+    const closed = asked && closedWord(asked)
+    if (!result) return closed
+    if (asked && answerable(asked))
+      return closed ? `partly answered · ${closed}` : 'partly answered'
     return `${result.dismissed ? 'dismissed' : 'answered'}${result.via ? ' for you' : ''}`
   }
   const text = () =>

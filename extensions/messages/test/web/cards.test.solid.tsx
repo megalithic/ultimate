@@ -167,3 +167,41 @@ it('names each bubble of one codemode script by its board message, so an agent c
   expect(labels.filter((label) => label?.startsWith('Copy board'))).toHaveLength(2)
   expect(labels.filter((label) => label?.startsWith('Copy reference to board'))).toHaveLength(2)
 })
+
+it('shows a partial answer to a replaced card as the answer, not a dismissal', async () => {
+  const asked: Message = {
+    ...message,
+    reply: true,
+    state: 'dismissed',
+    closed: { replacedBy: 3 },
+    questions: [
+      { text: 'Scope?', kind: 'text' },
+      { text: 'Land it?', kind: 'confirm' },
+    ],
+    answered: { 0: 'Small' },
+  }
+  const answer: Message = {
+    id: 2,
+    from: 'user',
+    to: sender,
+    text: '1: Small',
+    at: 1,
+    reply: false,
+    re: 1,
+    state: 'delivered',
+  }
+  uiState.set(shellKeys.conversation, sender)
+  const view = renderSolid(() => (
+    <Bubble from={sender} message={asked} running={false} text="Two decisions" />
+  ))
+  await settle()
+  server
+    .of(1)!
+    .send('doc', { kind: MessagesDoc.kind, value: { next: 3, messages: [asked, answer] } })
+  flush()
+  await settle()
+  const attached = view.querySelector('[data-compact-answer="2"]')?.textContent ?? ''
+  expect(attached).toContain('You answered')
+  expect(attached).not.toContain('dismissed')
+  expect(attached).toContain('1: Small')
+})

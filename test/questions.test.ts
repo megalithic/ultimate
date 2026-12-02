@@ -542,6 +542,9 @@ describe('questions on a message', () => {
       state: 'delivered',
       text: expect.stringContaining('(message ' + first.id + '): questions 3. Land it?'),
     })
+    expect(log.find((m) => m.id === note)?.text).toContain(
+      'A dismissal is final: do not ask it again, in any words.',
+    )
     const after = await f.entries(id)
     expect(after.findLast((entry) => entry.kind === 'board.message')?.data).toMatchObject({
       id: note,
@@ -775,9 +778,10 @@ describe('answer text', () => {
           scale: { min: 1, max: 3, low: ' low ', high: '' },
           placeholder: 'no',
         },
-        { text: 'Name', kind: 'text', placeholder: ' e.g. Questions ' },
+        { text: 'Name', kind: 'text', placeholder: ' e.g. Questions ', detail: '  ' },
         {
           text: 'Pick',
+          detail: ' **Why:** the sidebar is quieter. ',
           kind: 'choice',
           options: [
             { label: ' a ', detail: ' why ', recommended: false, preview: ' ' },
@@ -792,6 +796,7 @@ describe('answer text', () => {
       {
         text: 'Pick',
         kind: 'choice',
+        detail: '**Why:** the sidebar is quieter.',
         options: [
           { label: 'a', detail: 'why' },
           { label: 'b', key: 'b', recommended: true },

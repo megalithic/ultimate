@@ -137,7 +137,8 @@ function UserTurn(props: { entry: EntryRecord; id: number; text: string }) {
     const item = props.entry.model?.[0]
     return item?.role === 'user' ? item : undefined
   }
-  const settled = () => (question()?.state === 'dismissed' ? 'dismissed' : 'answered')
+  const settled = () =>
+    question()?.state === 'dismissed' && !question()?.closed ? 'dismissed' : 'answered'
   return (
     <Show
       when={caller()}
