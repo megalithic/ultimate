@@ -775,9 +775,10 @@ describe('answer text', () => {
           scale: { min: 1, max: 3, low: ' low ', high: '' },
           placeholder: 'no',
         },
-        { text: 'Name', kind: 'text', placeholder: ' e.g. Questions ' },
+        { text: 'Name', kind: 'text', placeholder: ' e.g. Questions ', detail: '  ' },
         {
           text: 'Pick',
+          detail: ' **Why:** the sidebar is quieter. ',
           kind: 'choice',
           options: [
             { label: ' a ', detail: ' why ', recommended: false, preview: ' ' },
@@ -792,6 +793,7 @@ describe('answer text', () => {
       {
         text: 'Pick',
         kind: 'choice',
+        detail: '**Why:** the sidebar is quieter.',
         options: [
           { label: 'a', detail: 'why' },
           { label: 'b', key: 'b', recommended: true },

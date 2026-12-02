@@ -423,6 +423,7 @@ it('Talk it through forks the asker at the card, drafts without sending, then su
           {
             text: 'Colour?',
             kind: 'choice',
+            detail: 'Teal reads calmer\nin dark mode.',
             options: [
               { label: 'Violet', key: 'a' },
               { label: 'Teal', key: 'b' },
@@ -451,9 +452,9 @@ it('Talk it through forks the asker at the card, drafts without sending, then su
   expect(await f.forkOf(original.id)).toMatchObject({ ended: true })
   expect(await f.session(asker.source)).toMatchObject({ id, question: question.id })
   expect((await f.action('question', { message: question.id })).data.result.conversation).toBe(id)
-  expect((await f.server.harness.snapshot(AgentDoc, id, context))?.instructions).toContain(
-    'Pick for me',
-  )
+  const instructions = (await f.server.harness.snapshot(AgentDoc, id, context))?.instructions
+  expect(instructions).toContain('Pick for me')
+  expect(instructions).toContain('Why: Teal reads calmer\n   in dark mode.')
 
   await f.turn({
     source: asker.source,

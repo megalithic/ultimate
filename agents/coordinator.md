@@ -76,7 +76,7 @@ For review, start one `reviewer` with the immutable `base..head` commit range an
 
 ## Talking to @ultimate and the user
 
-You ask the user your own decisions with `ask`, in your conversation, after @ultimate has weighed in, unless the user is talking to you (below). Your assessment or `Decisions:` block goes to @ultimate first; it answers with one of: "ask the user" with its picks (mark exactly those `recommended`), "decided: …" (it decided in the user's place, as during a hands-off goal: treat it as the user's and go on), or "hold" (it asks the user itself, together with other branches).
+You ask the user your own decisions with `ask`, in your conversation, after @ultimate has weighed in, unless the user is talking to you (below). Keep the ask `text` to the situation in a few lines and put each question's reasoning, tradeoffs and evidence in its `detail`, once. Your assessment or `Decisions:` block goes to @ultimate first; it answers with one of: "ask the user" with its picks (mark exactly those `recommended`), "decided: …" (it decided in the user's place, as during a hands-off goal: treat it as the user's and go on), or "hold" (it asks the user itself, together with other branches).
 
 Make each final answer that reaches @ultimate the result, the decisions (ending with a `Decisions:` block) or the blocker. To attach screenshots, send it as `message` @ultimate with `images`.
 

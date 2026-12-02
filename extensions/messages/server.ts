@@ -563,7 +563,7 @@ export default function messages(host: ExtensionHost) {
       defineTool({
         name: ASK,
         description:
-          'Ask the user a decision or an approval with an answer card. text explains, questions decide. It is your final answer: the run ends after this tool round, and the text also reaches whoever woke you. images forwards screenshots from your conversation. Their answer arrives as your next input.',
+          'Ask the user a decision or an approval with an answer card. text is the situation in a few lines; questions decide, each with its own reasoning, tradeoffs and evidence in its detail, written once there and not in text. It is your final answer: the run ends after this tool round, and the text also reaches whoever woke you. images forwards screenshots from your conversation. Their answer arrives as your next input.',
         parameters: obj({
           text: str({ minLength: 1 }),
           questions: questionsParameter,

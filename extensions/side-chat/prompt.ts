@@ -23,7 +23,8 @@ function questionReminder(sourceName: string, message: Message) {
           : [`${keyOf(question, at)}) ${choice.label}${choice.recommended ? ' (your pick)' : ''}`],
       )
       .join(', ')
-    return `${position(question, index)}. ${question.text}${options ? ` — ${options}` : ' — typed answer'}`
+    const detail = question.detail ? `\n   Why: ${question.detail.replaceAll('\n', '\n   ')}` : ''
+    return `${position(question, index)}. ${question.text}${options ? ` — ${options}` : ' — typed answer'}${detail}`
   })
   return `
 

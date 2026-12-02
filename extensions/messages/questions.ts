@@ -28,6 +28,12 @@ export const questionsParameter = arr(
       description:
         'The question in one short plain line. Code, commands, snippets and what to paste back go in the message text, which renders as Markdown with highlighted, copyable code blocks.',
     }),
+    detail: opt(
+      str({
+        description:
+          "Markdown: this question's reasoning, tradeoffs and evidence, shown with the question on the card. Put it here, not in the message text.",
+      }),
+    ),
     kind: strEnum(['choice', 'multi', 'confirm', 'text', 'scale']),
     ref: opt(str({ pattern: '^\\d+$', description: 'Its number, "2".' })),
     options: opt(arr(optionSchema)),
@@ -65,6 +71,7 @@ export function checkQuestions(questions: Question[]): Question[] {
       text,
       kind: question.kind,
       ...(question.ref ? { ref: question.ref } : {}),
+      ...(question.detail?.trim() ? { detail: question.detail.trim() } : {}),
     }
     if (question.kind === 'choice' || question.kind === 'multi') {
       const options = (question.options ?? []).map(
