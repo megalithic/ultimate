@@ -4,7 +4,12 @@ import { dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { arr, bool, int, lit, map, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
 import { strEnum } from '../../lib/schema.ts'
-import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
+import {
+  defineExtension,
+  defineTool,
+  section,
+  type ConversationId,
+} from '@earendil-works/pi-durable'
 import { fitImage } from '@earendil-works/pi-durable/images/fit'
 import { DEFAULT_IMAGE_LIMITS, type ImageProcessor } from '@earendil-works/pi-durable/tools'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
@@ -76,6 +81,7 @@ const stepTimeoutMs = 30_000
 const untilTimeoutMs = 10_000
 const maxUntilTimeoutMs = 120_000
 const closeTimeoutMs = 5_000
+const abandonedContextsBeforeRelaunch = 3
 
 function timeout(ms: number) {
   return Object.assign(new Error(`timed out after ${ms / 1000}s`), { name: 'TimeoutError' })
@@ -119,6 +125,25 @@ async function closeBrowser(browser: Browser) {
     killBrowserGroup(await within(closeTimeoutMs, owner).catch(meansNone))
     throw error
   }
+}
+
+async function responds(browser: Browser) {
+  const ask = async () => {
+    const cdp = await browser.newBrowserCDPSession()
+    await cdp.send('Browser.getVersion')
+    await cdp.detach()
+  }
+  return within(closeTimeoutMs, ask()).then(
+    () => true,
+    () => false,
+  )
+}
+
+type BrowserUse = {
+  running: number
+  abandoned: number
+  retired: boolean
+  closing?: Promise<void>
 }
 
 async function namingMatches(page: Page, selector: string, error: unknown): Promise<never> {
@@ -186,7 +211,11 @@ async function capture(
 
 export default function browserExtension(host: ExtensionHost) {
   const state = host.resource('browser', () => {
-    const resource: { launched?: Promise<Browser>; browser?: Browser } = {}
+    const resource: {
+      launched?: Promise<Browser>
+      browser?: Browser
+      uses?: WeakMap<Browser, BrowserUse>
+    } = {}
     host.onClose(async () => {
       const browser = await resource.launched?.catch(meansNone)
       resource.launched = undefined
@@ -198,6 +227,13 @@ export default function browserExtension(host: ExtensionHost) {
     })
     return resource
   })
+  const closings = new WeakMap<BrowserContext, Promise<void>>()
+  const use = (browser: Browser) => {
+    state.uses ??= new WeakMap()
+    let found = state.uses.get(browser)
+    if (!found) state.uses.set(browser, (found = { running: 0, abandoned: 0, retired: false }))
+    return found
+  }
   const base = {
     url: opt(str({ description: 'Page to load; relative URLs resolve against this UI.' })),
     path: opt(
@@ -493,7 +529,11 @@ export default function browserExtension(host: ExtensionHost) {
       timeoutMs?: number
     },
     waits: number,
-    api: { output(text: string): void; env?: { cwd: string } },
+    api: {
+      output(text: string): void
+      env?: { cwd: string }
+      conversationId?: ConversationId
+    },
     context: { abortSignal?: AbortSignal },
     action: (
       page: Page,
@@ -533,7 +573,9 @@ export default function browserExtension(host: ExtensionHost) {
         () => [],
         (error: unknown) => [`The page's last UI-state writes were not sent: ${String(error)}`],
       )
-    const abort = () => void closeContextOrRelaunchBrowser(isolated)
+    let used: Browser | undefined
+    const closeIsolated = () => (isolated ? closeContext(isolated, api.conversationId) : undefined)
+    const abort = () => void closeIsolated()
     try {
       const png = screenshotFile(host.home, api.env?.cwd ?? host.projectRoot, args.path)
       context.abortSignal?.throwIfAborted()
@@ -573,6 +615,8 @@ export default function browserExtension(host: ExtensionHost) {
         state.launched = launched
       }
       const browser = await within(coldLaunchAndPageSetupMs, state.launched)
+      used = browser
+      use(browser).running += 1
       context.abortSignal?.throwIfAborted()
       isolated = await within(
         coldLaunchAndPageSetupMs,
@@ -656,25 +700,81 @@ export default function browserExtension(host: ExtensionHost) {
       }
     } finally {
       context.abortSignal?.removeEventListener('abort', abort)
-      await closeContextOrRelaunchBrowser(isolated)
+      await closeIsolated()
+      if (used) {
+        const usage = use(used)
+        usage.running -= 1
+        if (usage.retired && usage.running === 0) await closeRetired(used)
+      }
     }
   }
 
-  async function closeContextOrRelaunchBrowser(isolated: BrowserContext | undefined) {
-    if (!isolated) return
+  function closeContext(isolated: BrowserContext, conversation: ConversationId | undefined) {
+    let closing = closings.get(isolated)
+    if (!closing) closings.set(isolated, (closing = closeOrAbandon(isolated, conversation)))
+    return closing
+  }
+
+  async function closeOrAbandon(
+    isolated: BrowserContext,
+    conversation: ConversationId | undefined,
+  ) {
+    const started = Date.now()
+    const closing = isolated.close()
     try {
-      await within(closeTimeoutMs, isolated.close())
-    } catch (error) {
+      await within(closeTimeoutMs, closing)
+      return
+    } catch {
       const browser = isolated.browser()
       if (!browser?.isConnected()) return
-      host.notice(`Closing a browser context failed (${String(error)}); relaunching the browser.`)
-      if (state.browser === browser) {
-        state.launched = undefined
-        state.browser = undefined
+      const who = conversation === undefined ? 'a call' : `#${conversation}`
+      if (!(await responds(browser))) {
+        retire(
+          browser,
+          `A browser context of ${who} did not close within ${closeTimeoutMs / 1000}s and the browser stopped responding; relaunching the browser.`,
+        )
+        await closeRetired(browser)
+        return
       }
-      await closeBrowser(browser).catch((reason: unknown) =>
-        host.notice(`Closing the wedged browser failed: ${String(reason)}`),
+      const usage = use(browser)
+      usage.abandoned += 1
+      console.warn(
+        `browser: gave up closing a context of ${who} after ${Date.now() - started}ms; ${usage.abandoned} abandoned in this browser`,
       )
+      inProcess(
+        'the abandoned context belongs to the browser this process launched',
+        closing.then(
+          () =>
+            console.warn(
+              `browser: an abandoned context of ${who} closed after ${Date.now() - started}ms`,
+            ),
+          meansNone,
+        ),
+      )
+      if (usage.abandoned >= abandonedContextsBeforeRelaunch)
+        retire(
+          browser,
+          `${usage.abandoned} browser contexts did not close within ${closeTimeoutMs / 1000}s; relaunching the browser once its running calls finish.`,
+        )
     }
+  }
+
+  function retire(browser: Browser, reason: string) {
+    const usage = use(browser)
+    if (usage.retired) return
+    usage.retired = true
+    if (state.browser === browser) {
+      state.launched = undefined
+      state.browser = undefined
+    }
+    host.notice(reason)
+  }
+
+  function closeRetired(browser: Browser) {
+    const usage = use(browser)
+    usage.closing ??= closeBrowser(browser).catch((reason: unknown) =>
+      host.notice(`Closing the wedged browser failed: ${String(reason)}`),
+    )
+    return usage.closing
   }
 }
