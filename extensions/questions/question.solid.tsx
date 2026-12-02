@@ -13,6 +13,7 @@ import type { Draft } from './state.web.ts'
 const mark =
   'size-3 transition-[scale,opacity] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] starting:scale-40 starting:opacity-0'
 const ring = 'outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
+const reasoning = 'text-xs! leading-relaxed! tracking-normal! text-foreground/85'
 
 const optionClass =
   'group/option flex h-auto min-h-9 w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] leading-snug font-normal whitespace-normal motion-safe:active:scale-[0.995] max-md:min-h-11'
@@ -330,8 +331,8 @@ export function QuestionItem(props: {
                   <div class="border-b border-border/60 px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
                     why · question {number()}
                   </div>
-                  <div class="max-h-48 min-w-0 overflow-auto px-2.5 py-2 text-xs leading-relaxed">
-                    <Markdown text={detail()} />
+                  <div class="max-h-48 min-w-0 overflow-auto px-2.5 py-2">
+                    <Markdown class={reasoning} text={detail()} />
                   </div>
                 </div>
               )}
@@ -399,8 +400,8 @@ function Folded(props: { detail?: string; name: string; children: JSX.Element })
             <p class="border-b border-border/50 px-3 py-1.5 font-mono text-[10px] break-words text-muted-foreground">
               why · {props.name}
             </p>
-            <div class="max-h-72 overflow-auto px-3 py-2 text-xs leading-relaxed">
-              <Markdown text={detail()} />
+            <div class="max-h-72 overflow-auto px-3 py-2">
+              <Markdown class={reasoning} text={detail()} />
             </div>
           </HoverCardContent>
         </HoverCard>
