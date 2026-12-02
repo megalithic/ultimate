@@ -3,16 +3,25 @@ import type { Nodes } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
+import { splitMentions } from '@/components/ai/mentions.ts'
 import { openQuestion } from '../../lib/message-state.shared.ts'
 import type { Message } from '../messages/refs.ts'
 import type { InboxItem } from './points.web.ts'
 
 export const SURFACE = 'inbox'
 export const SELECTED = 'ext.inbox.selected'
-export const WAIT_WARNING_AFTER_MS = 60 * 60_000
+export const STALE_AFTER_MS = 24 * 60 * 60_000
 export const amber = 'text-amber-700 dark:text-amber-300'
 
-export type Anchor = { key: string; at: number }
+export const GROUPS = [
+  { id: 'decide', title: 'Decide' },
+  { id: 'test', title: 'Test' },
+  { id: 'do', title: 'Do yourself' },
+  { id: 'read', title: 'Read' },
+] as const
+export type Group = (typeof GROUPS)[number]['id']
+
+export type Anchor = { key: string; at: number; rank?: number }
 export type Selection = (Anchor & { open: boolean }) | null
 export type Entry = Anchor &
   ({ message: Message; item?: undefined } | { item: InboxItem; message?: undefined })
@@ -24,6 +33,7 @@ export type Row = Anchor &
     gist?: string
     more?: number
     message?: number
+    group: Group
   }
 export type Answered = Sender & { id: number; at: number; title: string }
 
@@ -52,12 +62,13 @@ export const inboxItems = (
   ].toSorted(byAge)
 
 const byAge = (a: Anchor, b: Anchor) => a.at - b.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+const byPlace = (a: Anchor, b: Anchor) => (a.rank ?? 0) - (b.rank ?? 0) || byAge(a, b)
 
 export function shown<T extends Anchor>(entries: readonly T[], selected: Selection): T | undefined {
   if (!selected) return entries[0]
   return (
     entries.find((entry) => entry.key === selected.key) ??
-    entries.find((entry) => byAge(entry, selected) > 0) ??
+    entries.find((entry) => byPlace(entry, selected) > 0) ??
     entries.at(-1)
   )
 }
@@ -70,15 +81,17 @@ export function selectionAfterChange(
 ): Selection | undefined {
   if (!selected) return undefined
   const entry = entries.find((candidate) => candidate.key === selected.key)
-  if (entry) return entry.at === selected.at ? undefined : { ...selected, at: entry.at }
+  if (entry)
+    return entry.at === selected.at && entry.rank === selected.rank
+      ? undefined
+      : { ...selected, at: entry.at, rank: entry.rank }
   const linkStillLoading = selected.at === UNLOADED
   if (linkStillLoading) return undefined
   const successor = shown(entries, selected)
-  return successor && { key: successor.key, at: successor.at, open: selected.open }
+  return (
+    successor && { key: successor.key, at: successor.at, rank: successor.rank, open: selected.open }
+  )
 }
-
-export const previewUrl = (text: string) =>
-  /https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/[^\s)<>\]`*]*)?/.exec(text)?.[0]
 
 export function lead(text: string) {
   const trimmed = text.trimStart()
@@ -113,8 +126,148 @@ const textOf = (node: Nodes): string =>
 
 export const readerText = (title: string) => textOf(inline.parse(asOneParagraph(title))).trim()
 
-export const tagOf = (entry: Entry) =>
-  entry.message ? (previewUrl(entry.message.text) ? 'preview' : 'question') : entry.item.tag
+export type CardLink =
+  | { kind: 'url'; url: string; label: string; preview?: true }
+  | { kind: 'path'; path: string; label: string }
+  | { kind: 'message'; message: number; label: string }
+  | { kind: 'conversation'; conversation: ConversationId; label: string }
+
+const MAX_LINKS = 10
+const loopback = /^(?:localhost|127(?:\.\d+){3}|\[::1\])$/
+const localPath = /^(?:~|\/(?:Users|home|tmp|private))\/[^\s`'"<>|*]*[^\s`'"<>|*.,;:!?)]$/
+const pathInProse = /(?<![\w/~.-])~\/[^\s`'"<>|*()[\]]*[^\s`'"<>|*()[\].,;:!?]/g
+
+function urlLink(raw: string): CardLink | undefined {
+  let url: URL
+  try {
+    url = new URL(raw.replace(/[.,;:!?]+$/, ''))
+  } catch {
+    return undefined
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
+  const host = url.hostname.replace(/^www\./, '')
+  if (loopback.test(host) || host.endsWith('.ts.net')) {
+    const tidewave = /tidewave/i.test(url.pathname)
+    const conversation = url.searchParams.get('conversation')
+    const where = url.port ? `:${url.port}` : host.split('.')[0]
+    return {
+      kind: 'url',
+      url: url.href,
+      label: `${tidewave ? 'Tidewave' : 'Preview'} ${where}${conversation ? ` #${conversation}` : ''}`,
+      ...(tidewave ? {} : { preview: true as const }),
+    }
+  }
+  const github =
+    host === 'github.com' && /^\/[^/]+\/([^/]+)(?:\/(pull|issues)\/(\d+))?/.exec(url.pathname)
+  const label = github
+    ? github[2]
+      ? `${github[2] === 'pull' ? 'PR' : 'Issue'} ${github[1]}#${github[3]}`
+      : `GitHub ${github[1]}`
+    : host
+  return { kind: 'url', url: url.href, label }
+}
+
+const pathLink = (path: string): CardLink => ({
+  kind: 'path',
+  path,
+  label: path.replace(/\/$/, '').split('/').at(-1) || path,
+})
+
+export function linksOf(
+  texts: readonly string[],
+  own: { message?: number; conversation?: ConversationId } = {},
+): CardLink[] {
+  const found = new Map<string, CardLink>()
+  const add = (link: CardLink | undefined) => {
+    if (!link || found.size >= MAX_LINKS) return
+    const key =
+      link.kind === 'url'
+        ? link.url
+        : link.kind === 'path'
+          ? link.path
+          : `${link.kind}:${link.kind === 'message' ? link.message : link.conversation}`
+    if (!found.has(key)) found.set(key, link)
+  }
+  const prose = (value: string) => {
+    for (const part of splitMentions(value)) {
+      if (typeof part === 'string') {
+        for (const [path] of part.matchAll(pathInProse)) add(pathLink(path))
+        continue
+      }
+      if ('message' in part) {
+        const id = Number(part.message)
+        if (!part.project && id !== own.message)
+          add({ kind: 'message', message: id, label: `Message ${id}` })
+      } else if (Number(part.conversation) !== own.conversation)
+        add({
+          kind: 'conversation',
+          conversation: Number(part.conversation) as ConversationId,
+          label: `#${part.conversation}`,
+        })
+    }
+  }
+  const visit = (node: Nodes) => {
+    if (node.type === 'code' || node.type === 'html') return
+    if (node.type === 'link') return add(urlLink(node.url))
+    if (node.type === 'inlineCode') {
+      const code = node.value.trim()
+      return add(
+        /^https?:\/\//.test(code)
+          ? urlLink(code)
+          : localPath.test(code)
+            ? pathLink(code)
+            : undefined,
+      )
+    }
+    if (node.type === 'text') return prose(node.value)
+    if ('children' in node) for (const child of node.children) visit(child)
+  }
+  for (const text of texts) visit(inline.parse(text))
+  return [...found.values()]
+}
+
+function cardLinks(message: Message) {
+  const texts = [
+    message.text,
+    ...(message.questions ?? []).flatMap((question) => [
+      question.text,
+      ...(question.options ?? []).map((option) => option.detail ?? ''),
+    ]),
+  ]
+  const conversation = typeof message.from === 'number' ? message.from : undefined
+  return linksOf(texts, { message: message.id, conversation })
+}
+
+const readyToTest = /\bready (?:to|for) (?:test|try)|\b(?:try|test) (?:it|this) (?:out|now)\b/i
+const itemGroups: Record<string, Group> = {
+  action: 'do',
+  artifact: 'read',
+  link: 'read',
+  dream: 'decide',
+}
+
+export type Placed = Entry & { group: Group; rank: number; links: readonly CardLink[] }
+
+export function arrange(entries: readonly Entry[]): Placed[] {
+  const placed = entries.map((entry): Placed => {
+    const links = entry.message ? cardLinks(entry.message) : []
+    const group: Group = entry.message
+      ? links.some((link) => link.kind === 'url' && link.preview) ||
+        readyToTest.test(lead(entry.message.text).title)
+        ? 'test'
+        : 'decide'
+      : (itemGroups[entry.item.tag] ?? 'do')
+    return { ...entry, links, group, rank: GROUPS.findIndex(({ id }) => id === group) }
+  })
+  return placed.toSorted(byPlace)
+}
+
+export const tagOf = (entry: Entry & { links?: readonly CardLink[] }) =>
+  entry.message
+    ? entry.links?.some((link) => link.kind === 'url' && link.preview)
+      ? 'preview'
+      : 'question'
+    : entry.item.tag
 
 const sender = (from: Message['from'] | undefined): Sender =>
   typeof from === 'number' ? { conversation: from } : { from }
@@ -122,11 +275,13 @@ const sender = (from: Message['from'] | undefined): Sender =>
 export const senderOf = (entry: Entry): Sender =>
   sender(entry.message ? entry.message.from : entry.item.conversation)
 
-export function toRow(entry: Entry): Row {
-  const { key, at, message, item } = entry
+export function toRow(entry: Placed): Row {
+  const { key, at, rank, group, message, item } = entry
   return {
     key,
     at,
+    rank,
+    group,
     ...senderOf(entry),
     tag: tagOf(entry),
     title: readerText(message ? lead(message.text).title : item.title),

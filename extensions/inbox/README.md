@@ -25,13 +25,23 @@ handoffs do not ask about drafts.
 
 ## Surface (`web.solid.tsx`)
 
-- **List**: one row per item, the asking branch's feature chip and `#id` as the sidebar draws them, a `preview` tag
-  when the text links to a local preview (`http://127.0.0.1:…` or `localhost`), else `question`; the message's bold
-  lead or first line as its title, as plain text (a link's text, never its URL), its first question as the gist,
-  and how long it has waited, amber past an hour.
+- **List**: grouped by what the user does, each group headed with its count: **Decide** (a question), **Test** (a
+  question that links a local or tailnet preview, or whose lead says it is ready to test or try), **Do yourself** (an
+  `action` item, and any provided item of a tag the Inbox does not know), **Read** (an `artifact` or `link` item); a
+  `dream` item decides. Within a group oldest first, so what waits longest leads. The header sums it up: how many
+  wait, the oldest wait and how many are stale (waiting over a day). Computed in the page (`arrange` in
+  `items.web.ts`), no model call. One row per item: the asking branch's feature chip and `#id` as the sidebar draws
+  them, a `preview` tag when it links a preview, else `question` (a provided item's own tag), the message's bold lead
+  or first line as its title, as plain text (a link's text, never its URL), its first question as the gist, and how
+  long it has waited, amber once stale.
 - **Reading pane** for the selected item: the title with inline Markdown and working links, without title images,
   the rest of the text (messages' `Body`), its forwarded images
-  (`MessageImages`), **Open preview** (a new tab) when it links one, **Open in branch #id** (messages'
+  (`MessageImages`), a button for every link on the card (`linksOf`: the text, its questions and their options'
+  details; code blocks skipped, each target once, at most ten): a preview (`Preview :4799 #12`) or Tidewave on
+  `localhost`, `127.x` or a `.ts.net` host, a GitHub PR or issue (`PR repo#42`), any other web page by its host, all in
+  a new tab; a `~/…` or absolute home or temp path by its file name, opened in Reader (granted first) when it is
+  Markdown and Reader is on, else copied; `message N` opens that card and `#N` that conversation, never the card
+  itself or its sender. Then **Open in branch #id** (messages'
   `messages:open {conversation, message}`), and the answer card itself (questions' `MessageQuestions`). An extension
   providing `QuestionPane` (`ui.solid.tsx`) may take a question's pane over: side-chat shows the question's side chat there
   while it is in front. When the shown item leaves, the one that took its place, the next oldest, shows.
@@ -42,10 +52,11 @@ handoffs do not ask about drafts.
 - **Zero**: "Nothing waits on you", the questions answered or dismissed today, and **Back to @ultimate**.
 
 The durable UI key `ext.inbox.selected` holds `{ key, at, open }`. The list and the reading pane show that key if
-present. If it leaves, they show the next one in the list's order (by age, then key), or the last entry if none is
+present. If it leaves, they show the next one in the list's order (by group, age, then key), or the last entry if none is
 that new, and the selection moves to that entry, so a newer arrival never takes its place.
-With no selection they show the oldest entry. Desktop ignores `open`; the phone's back arrow clears `open` without
-forgetting the selection.
+With no selection they show the list's first entry. Desktop ignores `open`; the phone's back arrow clears `open` without
+forgetting the selection. The selection also keeps its entry's group `rank`, so the successor is the next one in the
+list's grouped order.
 
 `?inbox=<key>` on load opens the surface at that entry and removes the parameter from the address. The
 `inbox:open {key}` event does the same at runtime (a push notification's tap, `extensions/push`). A plain number, in

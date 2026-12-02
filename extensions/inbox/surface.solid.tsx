@@ -2,7 +2,7 @@ import { Inbox as InboxIcon } from '@lucide/solid'
 import { createEffect, createMemo, For, Show } from 'solid-js'
 import { Header, Sidebar, useProvided, useNow, useSurface, useViewport } from '@/sdk/solid'
 import { Badge, LinkOverlay, SidebarRow, Zero, showOnAppIcon } from './chrome.solid.tsx'
-import { SURFACE, answeredToday, toRow } from './items.web.ts'
+import { SURFACE, answeredToday, arrange, toRow } from './items.web.ts'
 import { List } from './list.solid.tsx'
 import { QuestionPane } from './points.web.ts'
 import { Reading } from './reading.solid.tsx'
@@ -14,8 +14,9 @@ export function Inbox() {
   const viewport = useViewport()
   const phone = () => viewport() !== 'desktop'
   const now = useNow(60_000)
-  const { item, selected, setSelected } = useSelection(entries)
-  const rows = createMemo(() => entries().map(toRow))
+  const placed = createMemo(() => arrange(entries()))
+  const { item, selected, setSelected } = useSelection(placed)
+  const rows = createMemo(() => placed().map(toRow))
   const paneFailures = (<span class="contents" />) as HTMLElement
   const close = () => setSelected((current) => current && { ...current, open: false })
   const takeover = useProvided(

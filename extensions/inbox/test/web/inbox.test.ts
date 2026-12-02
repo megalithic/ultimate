@@ -2,8 +2,10 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 import { expect, it } from 'vitest'
 import {
   answeredToday,
+  arrange,
   inboxItems,
   keyOf,
+  linksOf,
   lead,
   selectionAfterChange,
   shown,
@@ -112,13 +114,19 @@ it('uses inline Markdown text for rows and answered labels, without link URLs or
   const text = `**Remove the throttle: ${pr}**\n\nBody`
   const message = ask(1, 1, { text })
   expect(lead(text)).toEqual({ title: `Remove the throttle: ${pr}`, body: 'Body' })
-  expect(toRow({ key: 'message:1', at: 1, message }).title).toBe('Remove the throttle: PR 1784')
+  expect(toRow(arrange([{ key: 'message:1', at: 1, message }])[0]).title).toBe(
+    'Remove the throttle: PR 1784',
+  )
   expect(
-    toRow({
-      key: 'shell:a',
-      at: 1,
-      item: { ...item('shell:a', 1), title: `${pr} ![image](https://example.com/image.png)` },
-    }).title,
+    toRow(
+      arrange([
+        {
+          key: 'shell:a',
+          at: 1,
+          item: { ...item('shell:a', 1), title: `${pr} ![image](https://example.com/image.png)` },
+        },
+      ])[0],
+    ).title,
   ).toBe('PR 1784')
   const now = Date.now()
   expect(
@@ -126,10 +134,71 @@ it('uses inline Markdown text for rows and answered labels, without link URLs or
       .title,
   ).toBe('Remove the throttle: PR 1784')
   expect(
-    toRow({
-      key: 'message:2',
-      at: 1,
-      message: ask(2, 1, { text: `## Remove the \`throttle\` _now_: ${pr}\nBody` }),
-    }).title,
+    toRow(
+      arrange([
+        {
+          key: 'message:2',
+          at: 1,
+          message: ask(2, 1, { text: `## Remove the \`throttle\` _now_: ${pr}\nBody` }),
+        },
+      ])[0],
+    ).title,
   ).toBe('Remove the throttle now: PR 1784')
+})
+
+it('turns every link on a card into one labelled target, skipping code blocks and the card itself', () => {
+  const text = [
+    '**Ready to test: the new picker**',
+    'Preview at http://127.0.0.1:4799/?conversation=12, Tidewave at <http://localhost:4000/tidewave>.',
+    'PR: [fix](https://github.com/acme/widgets/pull/42), issue https://github.com/acme/widgets/issues/7.',
+    'Docs https://example.com/guide. Report in `~/notes/report.md` and ~/Downloads/shot.png; see message 31,',
+    'message 30 (this card), #500 and #40 (the sender). http://127.0.0.1:4799/?conversation=12 again.',
+    '```\nhttps://in-a-block.example.com\n```',
+  ].join('\n')
+  expect(linksOf([text], { message: 30, conversation: 40 as ConversationId })).toEqual([
+    {
+      kind: 'url',
+      url: 'http://127.0.0.1:4799/?conversation=12',
+      label: 'Preview :4799 #12',
+      preview: true,
+    },
+    { kind: 'url', url: 'http://localhost:4000/tidewave', label: 'Tidewave :4000' },
+    { kind: 'url', url: 'https://github.com/acme/widgets/pull/42', label: 'PR widgets#42' },
+    { kind: 'url', url: 'https://github.com/acme/widgets/issues/7', label: 'Issue widgets#7' },
+    { kind: 'url', url: 'https://example.com/guide', label: 'example.com' },
+    { kind: 'path', path: '~/notes/report.md', label: 'report.md' },
+    { kind: 'path', path: '~/Downloads/shot.png', label: 'shot.png' },
+    { kind: 'message', message: 31, label: 'Message 31' },
+    { kind: 'conversation', conversation: 500, label: '#500' },
+  ])
+})
+
+it('groups the list by what the user does, stale ones first in each group, and moves on in that order', () => {
+  const day = 24 * 60 * 60_000
+  const preview = ask(1, 5 * day, { text: 'Try http://localhost:4799/' })
+  const question = ask(2, 3 * day)
+  const ready = ask(3, 1 * day, { text: '**Ready to test**: the picker' })
+  const items = [
+    { ...item('x:act', 0), tag: 'action' },
+    { ...item('x:art', 2 * day), tag: 'artifact' },
+    { ...item('x:link', 4 * day), tag: 'link' },
+  ]
+  const placed = arrange(inboxItems([preview, question, ready], [items]))
+  expect(placed.map((entry) => [entry.key, entry.group])).toEqual([
+    ['message:2', 'decide'],
+    ['message:3', 'test'],
+    ['message:1', 'test'],
+    ['x:act', 'do'],
+    ['x:art', 'read'],
+    ['x:link', 'read'],
+  ])
+  // The preview answered: the next in the list's order, an older item of a later group, takes its place.
+  const selected = { key: 'message:1', at: 5 * day, rank: 1, open: true }
+  const left = placed.filter((entry) => entry.key !== 'message:1')
+  expect(selectionAfterChange(left, selected)).toEqual({
+    key: 'x:act',
+    at: 0,
+    rank: 2,
+    open: true,
+  })
 })

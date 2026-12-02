@@ -12,7 +12,7 @@ import {
   useUiState,
 } from '@/sdk/solid'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
-import { SELECTED, WAIT_WARNING_AFTER_MS, amber, shown } from './items.web.ts'
+import { GROUPS, SELECTED, STALE_AFTER_MS, amber, shown } from './items.web.ts'
 import type { Anchor, Row, Selection } from './items.web.ts'
 
 function InboxRow(props: {
@@ -53,7 +53,7 @@ function InboxRow(props: {
           <time
             class={cn(
               'shrink-0 font-mono text-[11px] tabular-nums',
-              props.now - props.row.at > WAIT_WARNING_AFTER_MS ? amber : 'text-muted-foreground',
+              props.now - props.row.at > STALE_AFTER_MS ? amber : 'text-muted-foreground',
             )}
             datetime={new Date(props.row.at).toISOString()}
             title={`Asked ${new Date(props.row.at).toLocaleString()}`}
@@ -81,7 +81,15 @@ export function List(props: { rows: readonly Row[]; phone: boolean }) {
   const now = useNow(60_000)
   const [selected, setSelected] = useUiState<Selection>(SELECTED, null)
   const current = createMemo(() => shown(props.rows, selected()))
-  const select = ({ key, at }: Anchor) => setSelected({ key, at, open: true })
+  const select = ({ key, at, rank }: Anchor) => setSelected({ key, at, rank, open: true })
+  const groups = createMemo(() =>
+    GROUPS.map((group) => ({
+      ...group,
+      rows: props.rows.filter((row) => row.group === group.id),
+    })).filter((group) => group.rows.length > 0),
+  )
+  const stale = createMemo(() => props.rows.filter((row) => now() - row.at > STALE_AFTER_MS).length)
+  const oldest = createMemo(() => Math.min(...props.rows.map((row) => row.at)))
 
   const move = (step: number) => () => {
     const row = current()
@@ -107,21 +115,38 @@ export function List(props: { rows: readonly Row[]; phone: boolean }) {
 
   return (
     <div class="flex min-h-0 flex-1 flex-col">
-      <div class="flex items-center justify-between px-5 pt-4 pb-2">
+      <div class="flex items-center justify-between gap-3 px-5 pt-4 pb-1" data-inbox-summary>
         <span class="section-label">
           Waiting on you · <span class={amber}>{props.rows.length}</span>
         </span>
-        <span class="section-label">oldest first</span>
+        <span class="section-label flex gap-1.5">
+          <Show when={props.rows.length > 0}>
+            <span>oldest {formatAgo(oldest(), now())}</span>
+          </Show>
+          <Show when={stale()}>
+            <span>·</span>
+            <span class={amber}>{stale()} stale</span>
+          </Show>
+        </span>
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-4" data-inbox-list>
-        <For each={props.rows} keyed={(row) => row.key}>
-          {(row) => (
-            <InboxRow
-              current={!props.phone && row().key === current()?.key}
-              now={now()}
-              row={row()}
-              select={select}
-            />
+        <For each={groups()} keyed={(group) => group.id}>
+          {(group) => (
+            <section aria-label={group().title} data-inbox-group={group().id}>
+              <h3 class="section-label px-3 pt-3 pb-1">
+                {group().title} · {group().rows.length}
+              </h3>
+              <For each={group().rows} keyed={(row) => row.key}>
+                {(row) => (
+                  <InboxRow
+                    current={!props.phone && row().key === current()?.key}
+                    now={now()}
+                    row={row()}
+                    select={select}
+                  />
+                )}
+              </For>
+            </section>
           )}
         </For>
       </div>

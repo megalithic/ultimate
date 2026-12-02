@@ -1,38 +1,135 @@
-import { ArrowLeft, ExternalLink, GitBranch } from '@lucide/solid'
-import { createMemo, Show } from 'solid-js'
+import type { ConversationId } from '@earendil-works/pi-durable'
+import {
+  ArrowLeft,
+  BookOpen,
+  Copy,
+  ExternalLink,
+  GitBranch,
+  GitPullRequest,
+  Globe,
+  MessageSquare,
+} from '@lucide/solid'
+import { createMemo, For, Show } from 'solid-js'
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import {
   Provided,
+  api,
   cn,
   column,
   events,
   formatAgo,
   showSurface,
   switchConversation,
+  useCopy,
+  useEnabled,
 } from '@/sdk/solid'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
+import { GrantAction } from '../reader/refs.ts'
 import { Body, MessageExtras, MessageImages } from '../messages/ui.solid.tsx'
 import { MessageQuestions } from '../questions/ui.solid.tsx'
-import {
-  WAIT_WARNING_AFTER_MS,
-  amber,
-  asOneParagraph,
-  lead,
-  previewUrl,
-  senderOf,
-  tagOf,
-} from './items.web.ts'
-import type { Entry } from './items.web.ts'
+import { STALE_AFTER_MS, amber, asOneParagraph, lead, senderOf, tagOf } from './items.web.ts'
+import type { CardLink, Entry } from './items.web.ts'
 import { ItemFollowUp } from './points.web.ts'
 
-export function Reading(props: { entry: Entry; now: number; phone: boolean; onBack: () => void }) {
+const MARKDOWN = /\.(?:md|markdown)$/i
+
+const openConversation = (conversation: ConversationId) => {
+  showSurface('agent')
+  switchConversation(conversation)
+}
+
+function LinkButtons(props: { links: readonly CardLink[] }) {
+  const reader = useEnabled('reader')
+  const { copy } = useCopy()
+  const read = async (path: string) => {
+    const { absolute } = await api.action(GrantAction, { path })
+    events.emit('reader:open', { path: absolute })
+  }
+  const button = (link: CardLink) => {
+    if (link.kind === 'url')
+      return (
+        <Button
+          render={(attrs) => (
+            <a
+              {...attrs}
+              aria-label={`Open ${link.label}`}
+              data-inbox-link={link.url}
+              href={link.url}
+              rel="noreferrer"
+              target="_blank"
+              title={link.url}
+            />
+          )}
+          size="sm"
+          variant="outline"
+        >
+          {link.preview ? (
+            <ExternalLink class="size-3.5" />
+          ) : link.label.startsWith('PR ') || link.label.startsWith('Issue ') ? (
+            <GitPullRequest class="size-3.5" />
+          ) : (
+            <Globe class="size-3.5" />
+          )}
+          {link.label}
+        </Button>
+      )
+    if (link.kind === 'path') {
+      const readable = reader() && MARKDOWN.test(link.path)
+      return (
+        <Button
+          aria-label={`${readable ? 'Read' : 'Copy path'} ${link.path}`}
+          data-inbox-link={link.path}
+          onClick={() => (readable ? read(link.path) : copy(link.path))}
+          size="sm"
+          title={link.path}
+          variant="outline"
+        >
+          {readable ? <BookOpen class="size-3.5" /> : <Copy class="size-3.5" />}
+          {link.label}
+        </Button>
+      )
+    }
+    if (link.kind === 'message')
+      return (
+        <Button
+          aria-label={`Open message ${link.message}`}
+          data-inbox-link={`message:${link.message}`}
+          onClick={() => events.emit('messages:open', { message: link.message })}
+          size="sm"
+          variant="outline"
+        >
+          <MessageSquare class="size-3.5" />
+          {link.label}
+        </Button>
+      )
+    return (
+      <Button
+        aria-label={`Open conversation #${link.conversation}`}
+        class="max-w-64"
+        data-inbox-link={`conversation:${link.conversation}`}
+        onClick={() => openConversation(link.conversation)}
+        size="sm"
+        variant="outline"
+      >
+        <ConversationRef class="text-[12px]" id={link.conversation} />
+      </Button>
+    )
+  }
+  return <For each={props.links}>{(link) => button(link)}</For>
+}
+
+export function Reading(props: {
+  entry: Entry & { links?: readonly CardLink[] }
+  now: number
+  phone: boolean
+  onBack: () => void
+}) {
   const message = () => props.entry.message
   const text = createMemo(() => {
     const item = props.entry
     return item.message ? lead(item.message.text) : { title: item.item.title, body: '' }
   })
-  const preview = createMemo(() => message() && previewUrl(message()!.text))
   const images = createMemo(() => {
     const item = message()
     return item?.images && typeof item.from === 'number'
@@ -46,8 +143,7 @@ export function Reading(props: { entry: Entry; now: number; phone: boolean; onBa
     if (conversation === undefined) return
     const item = message()
     if (item) events.emit('messages:open', { conversation, message: item.id })
-    showSurface('agent')
-    switchConversation(conversation)
+    openConversation(conversation)
   }
   return (
     <div
@@ -92,7 +188,7 @@ export function Reading(props: { entry: Entry; now: number; phone: boolean; onBa
               <time
                 class={cn(
                   'shrink-0 font-mono text-[11px] tabular-nums',
-                  props.now - props.entry.at > WAIT_WARNING_AFTER_MS && amber,
+                  props.now - props.entry.at > STALE_AFTER_MS && amber,
                 )}
                 datetime={time().toISOString()}
                 title={`Asked ${time().toLocaleString()}`}
@@ -115,25 +211,7 @@ export function Reading(props: { entry: Entry; now: number; phone: boolean; onBa
             )}
           </Show>
           <div class="mt-4 flex flex-wrap items-center gap-2">
-            <Show when={preview()}>
-              {(url) => (
-                <Button
-                  render={(attrs) => (
-                    <a
-                      {...attrs}
-                      aria-label="Open preview"
-                      href={url()}
-                      rel="noreferrer"
-                      target="_blank"
-                    />
-                  )}
-                  size="sm"
-                  variant="outline"
-                >
-                  <ExternalLink class="size-3.5" /> Open preview
-                </Button>
-              )}
-            </Show>
+            <LinkButtons links={props.entry.links ?? []} />
             <Show when={sender().conversation}>
               {(conversation) => (
                 <Button

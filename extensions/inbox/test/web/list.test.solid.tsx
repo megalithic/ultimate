@@ -55,6 +55,7 @@ it('records the agent selecting the right one of two same-title questions', asyn
     at: 100 * id,
     message: id,
     tag: 'question',
+    group: 'decide',
     title: 'Renew the cert',
   }))
   const container = renderSolid(() => (

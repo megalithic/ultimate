@@ -2,3 +2,6 @@
 
 /** The Inbox answers questions with the questions extension's cards: without questions it stays off. */
 export const requires = ['questions']
+
+/** A Markdown path on a card opens in Reader when it is on; without it the path is copied. */
+export const wants = ['reader']
