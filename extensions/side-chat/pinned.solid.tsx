@@ -13,6 +13,7 @@ import { answered, cardKey, cardOf, CARDS_KEY, MessageQuestions } from '../quest
 import type { CardState } from '../questions/ui.solid.tsx'
 import { AnswerAction } from './refs.ts'
 import { createDraftGuard, DraftGuardRow } from './draft.solid.tsx'
+import { answerable, closedWord } from '../../lib/message-state.shared.ts'
 
 export function PinnedQuestion(props: { message: number; fork: ConversationId; folded?: boolean }) {
   const log = useDocOf(() => ROOT, MessagesDoc)
@@ -23,7 +24,16 @@ export function PinnedQuestion(props: { message: number; fork: ConversationId; f
   const questions = () => message()?.questions ?? []
   const ready = () =>
     answered(questions(), cardOf(cards(), cardKey(props.message), questions()).drafts).length
-  const waits = () => message()?.state === 'delivered'
+  const waits = () => {
+    const asked = message()
+    return !!asked && answerable(asked)
+  }
+  const settled = () => {
+    const asked = message()
+    return asked && closedWord(asked) === 'closed'
+      ? 'closed · the asker was concluded'
+      : 'answered · the asker has your answer'
+  }
   const lead = () =>
     message()
       ?.text.split('\n')
@@ -60,7 +70,7 @@ export function PinnedQuestion(props: { message: number; fork: ConversationId; f
           >
             <MessageCircleQuestionIcon class="size-3.5 shrink-0 text-brand" />
             <span class="min-w-0 flex-1 truncate">
-              {waits() ? lead().replace(/\*\*/g, '') : 'answered · the asker has your answer'}
+              {waits() ? lead().replace(/\*\*/g, '') : settled()}
             </span>
             <Show when={waits() && !open()}>
               <span class="shrink-0 text-brand">

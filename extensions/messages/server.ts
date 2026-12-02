@@ -29,7 +29,7 @@ import { LineageApi, Replies } from '../lineage/api.ts'
 import { Judgements, Messages, MessagesApi, MessageSent } from './api.ts'
 import type { AnswerScope } from './api.ts'
 import type { Message } from './api.ts'
-import { answerable, replacedBy } from '../../lib/message-state.shared.ts'
+import { answerable } from '../../lib/message-state.shared.ts'
 import { gist, openQuestion, openQuestionsNote, questionsParameter } from './questions.ts'
 import { callerOf } from './caller.shared.ts'
 import { AskAnswers, answerText } from './answer.ts'
@@ -608,9 +608,17 @@ export default function messages(host: ExtensionHost) {
               ),
               ctx,
             ))
-          const replaced = (
-            (await host.harness().snapshot(Messages, ROOT_CONVERSATION_ID, ctx))?.messages ?? []
-          ).flatMap((m) => (replacedBy(m) === id ? [m.id] : []))
+          const replaced =
+            (await api.memo<number[]>('replaced', ctx)) ??
+            (await api.memo(
+              'replaced',
+              (
+                (await host.harness().snapshot(Messages, ROOT_CONVERSATION_ID, ctx))?.messages ?? []
+              ).flatMap((m) =>
+                m.closed && 'replacedBy' in m.closed && m.closed.replacedBy === id ? [m.id] : [],
+              ),
+              ctx,
+            ))
           const closing = replaced.length
             ? ` It replaces your open question${replaced.length === 1 ? '' : 's'} (message ${replaced.join(', ')}), which no longer wait${replaced.length === 1 ? 's' : ''} on the user.`
             : ''
