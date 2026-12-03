@@ -120,6 +120,11 @@ export function fireText(line: string, stdout: boolean): string | undefined {
 export function doneText(line: string, stdout: boolean): string | undefined {
   return stdout && /^DONE(?:\s|$)/.test(line) ? line.slice(4).trim() : undefined
 }
+export const okLine = (line: string, stdout: boolean) => stdout && /^OK(?:\s|$)/.test(line)
+export function errorText(line: string, stdout: boolean): string | undefined {
+  return stdout && /^ERROR(?:\s|$)/.test(line) ? line.slice(5).trim() : undefined
+}
+export const ERROR_ONLY_FAILS_AFTER_MS = 30 * 60_000
 const MAX_LOG_LINES_WITH_TRAILING_EMPTY = 2001
 const MAX_LOG_BYTES = 256 * 1024
 export function trimLog(text: string): string {
