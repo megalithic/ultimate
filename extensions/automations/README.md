@@ -27,7 +27,8 @@ Exactly one per automation:
   the text. Every script loops until it prints FIRE or DONE: an exit 0 without either is a failure whose text restates
   this rule. Stdout `ERROR [text]` marks a failed check; when a script prints only `ERROR` lines on stdout for 30
   minutes (`ULTIMATE_AUTOMATION_ERROR_LIMIT_MS` overrides it, for tests), the runner stops it as a failed run carrying
-  the last error. Any other stdout line restarts that clock, stderr does not touch it.
+  the last error. Any other stdout line restarts that clock, and so does an `ERROR` more than 10 minutes (a third of the
+  limit) after the previous one, so a quiet poller with an occasional error never trips it; stderr does not touch it.
   Any other unplanned exit wakes only the watcher, to repair or escalate. The third failure in a row (a FIRE or an hour
   of running resets the count), or a watcher whose turn ends mid-repair, escalates instead: the script stops as
   `failed`, subscribers get `automations.escalated`, and @ultimate a message. Pausing stops the watcher's turn and

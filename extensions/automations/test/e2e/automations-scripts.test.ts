@@ -507,9 +507,11 @@ it('fails a script whose stdout is only ERROR lines for the limit, and a progres
           context,
         )
       ).entries.filter((e) => e.kind === 'automations.failed')
+    // Progress lines between errors, then errors further apart than a third of the limit with silent polls between
+    // them, keep it running; only then do steady errors trip it.
     await writeRun(
       folder(sub.id),
-      'i=0; while [ $i -lt 30 ]; do echo ERROR api unreachable; echo still checking; i=$((i+1)); sleep 0.1; done; echo ERROR api unreachable; while :; do echo ERROR api unreachable $i; i=$((i+1)); sleep 0.1; done',
+      'i=0; while [ $i -lt 30 ]; do echo ERROR api unreachable; echo still checking; i=$((i+1)); sleep 0.1; done; for j in 1 2 3 4; do echo ERROR sparse; sleep 0.7; done; echo sparse-done; while :; do echo ERROR api unreachable $i; i=$((i+1)); sleep 0.1; done',
     )
     await call(app, 'resume', sub.id)
     await until(async () => (await failures()).length === 1)
@@ -523,6 +525,24 @@ it('fails a script whose stdout is only ERROR lines for the limit, and a progres
     expect((await get()).script!.pid).toBeUndefined()
     const log = await readFile(join(folder(sub.id), 'output.log'), 'utf8')
     expect(log.split('\n').filter((line) => line === 'still checking')).toHaveLength(30)
+    expect(log).toContain('sparse-done')
+    expect(text).not.toContain('sparse')
+
+    // Stopped for its errors, a script that said DONE and exits 0 on SIGTERM still failed.
+    const graceful = await create(app)
+    await writeRun(
+      folder(graceful.id),
+      "trap 'exit 0' TERM; echo DONE too early; while :; do echo ERROR still down; sleep 0.1; done",
+    )
+    await call(app, 'resume', graceful.id)
+    await until(
+      async () =>
+        (await app.harness.snapshot(Automations, context))!.automations[graceful.id].script!
+          .state === 'investigating',
+    )
+    expect(
+      (await app.harness.snapshot(Automations, context))!.automations[graceful.id].script,
+    ).toMatchObject({ exitCode: 0, failures: 1 })
   } finally {
     if (previous === undefined) delete process.env.ULTIMATE_AUTOMATION_ERROR_LIMIT_MS
     else process.env.ULTIMATE_AUTOMATION_ERROR_LIMIT_MS = previous

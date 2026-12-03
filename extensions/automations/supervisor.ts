@@ -139,6 +139,7 @@ type Run = {
   afterFire: boolean
   done?: string
   errorsSince?: number
+  lastErrorAt?: number
   queue: Promise<void>
   cleanup?: Promise<void>
   error?: string
@@ -520,7 +521,7 @@ export function supervisor(
       const stopped = !!run?.stopped || reloadStableProcessState.closing
       if (!stopped && sub.script!.state !== 'running' && !done) return
       const said = run?.done
-      const cleanExit = !stopped && !done && said !== undefined && code === 0
+      const cleanExit = !stopped && !done && said !== undefined && code === 0 && error === undefined
       const now = Date.now()
       const failed = !cleanExit && !stopped && !done
       if (cleanExit || done)
@@ -685,12 +686,19 @@ export function supervisor(
         if (done !== undefined) run.done = done
         if (!stdout) continue
         const error = errorText(text, stdout)
+        const at = Date.now()
+        const quietSinceLastError =
+          run.lastErrorAt === undefined || at - run.lastErrorAt > errorOnlyLimit() / 3
         if (error === undefined) {
           delete run.errorsSince
+          delete run.lastErrorAt
           onlyErrors = undefined
-        } else if (run.errorsSince === undefined) run.errorsSince = Date.now()
-        else if (Date.now() - run.errorsSince >= errorOnlyLimit())
-          onlyErrors = `Printed only ERROR lines for ${formatDuration(Date.now() - run.errorsSince)}; the last: ${error || '(no text)'}`
+          continue
+        }
+        if (run.errorsSince === undefined || quietSinceLastError) run.errorsSince = at
+        run.lastErrorAt = at
+        if (at - run.errorsSince >= errorOnlyLimit())
+          onlyErrors = `Printed only ERROR lines for ${formatDuration(at - run.errorsSince)}; the last: ${error || '(no text)'}`
       }
       if (onlyErrors && child.pid) {
         run.error = onlyErrors
