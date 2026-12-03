@@ -226,6 +226,11 @@
   @apply font-mono text-[11px] font-normal tracking-normal text-muted-foreground normal-case;
 }
 
+/* Clickable text in running prose (URLs, mentions, paths): one quiet link look, matching upstream's card links. */
+@utility text-link {
+  @apply rounded-sm text-brand underline decoration-brand/40 underline-offset-2 transition-[text-decoration-color,box-shadow] outline-none hover:decoration-brand focus-visible:decoration-brand focus-visible:ring-[3px] focus-visible:ring-ring/50;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -410,7 +415,7 @@
     @apply font-semibold;
   }
   & :is(a, button.link):not([data-conversation-mention], [data-preview-link]) {
-    @apply font-normal wrap-anywhere text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand;
+    @apply font-normal wrap-anywhere text-link;
   }
   & button.link {
     @apply inline appearance-none text-left;

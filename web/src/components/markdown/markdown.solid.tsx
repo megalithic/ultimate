@@ -163,7 +163,7 @@ function ConfirmedLink(props: {
     <Show
       when={!props.href.startsWith('#')}
       fallback={
-        <a {...props.attributes} href={props.href}>
+        <a {...props.attributes} class="text-link" href={props.href}>
           {props.children}
         </a>
       }
@@ -171,7 +171,7 @@ function ConfirmedLink(props: {
       <Button
         {...omitHref(props.attributes)}
         aria-label={`Open link ${props.text} (${props.at ?? ''}: ${props.href})`}
-        class="link inline h-auto rounded-none p-0 align-baseline text-[length:inherit] [font-weight:inherit] whitespace-normal"
+        class="link text-link inline h-auto rounded-sm p-0 align-baseline wrap-anywhere text-[length:inherit] [font-weight:inherit] whitespace-normal"
         data-href={props.href}
         onClick={() => setOpen(true)}
         size={null}

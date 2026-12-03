@@ -6,8 +6,7 @@ import { cardOf } from './caller.shared.ts'
 import { openElsewhere } from './elsewhere.solid.tsx'
 import { MessagesDoc } from './refs.ts'
 
-const chip =
-  'mx-px rounded-sm px-0.5 font-mono text-[0.92em] text-foreground underline decoration-muted-foreground/40 decoration-dotted underline-offset-2 transition-colors outline-none hover:bg-accent focus-visible:bg-accent'
+const chip = 'text-link'
 
 export function MessageMentionLink(props: {
   href: string
