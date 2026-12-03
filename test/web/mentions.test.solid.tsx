@@ -211,8 +211,8 @@ it('links every id of a list that starts with cards or messages, asides included
   expect(mentions('two cards, 3 messages, scorecards 4 and 5')).toEqual([])
 })
 
-const links = (text: string) =>
-  splitLinks(text).flatMap((part) => (typeof part === 'string' ? [] : [[part.text, part.href]]))
+const links = (prose: string) =>
+  splitLinks(prose).flatMap((part) => (typeof part === 'string' ? [] : [[part.text, part.href]]))
 
 it('links http and https URLs in plain text without the punctuation around them', () => {
   expect(links('Open http://localhost:4790. Then https://example.com/a?b=1&c=2, done!')).toEqual([

@@ -598,16 +598,15 @@ function Part(props: { part: string | Link }) {
   const link = () => (typeof props.part === 'string' ? undefined : props.part)
   return (
     <Show when={link()} fallback={<>{props.part as string}</>}>
-      {(link) => (
-        <Anchor attributes={{}} href={link().href} text={link().text}>
-          {link().text}
+      {(found) => (
+        <Anchor attributes={{}} href={found().href} text={found().text}>
+          {found().text}
         </Anchor>
       )}
     </Show>
   )
 }
 
-/** Plain text, not Markdown, with its http(s) URLs and mentions as links. */
 export function MentionText(props: { text: string }) {
   return (
     <For each={splitLinks(props.text)} keyed={false}>

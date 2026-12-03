@@ -9,14 +9,12 @@ const globalMessageIdMention = new RegExp(
   'g',
 )
 const idEnd = `(?![\\w/@]|[.:]\\w|${quantity})`
-/** `cards 3421`, `messages 12`: the first id of a list that goes on in `listedId`. */
-const pluralMention = `(?<![\\w/#&-])(?:[Mm]essages|[Cc]ards) (\\d+)${idEnd}`
-/** The next id of a plural list, after an optional aside: `(try it), 3432` or ` and 3312`. */
-const listedId = new RegExp(
+const pluralListStart = `(?<![\\w/#&-])(?:[Mm]essages|[Cc]ards) (\\d+)${idEnd}`
+const nextListedIdAfterAnAside = new RegExp(
   `^(\\s?\\((?:[^()\\n]|\\([^()\\n]*\\))*\\))?(,? (?:and|or) |, ?)(\\d+)${idEnd}`,
 )
 const anyMention = new RegExp(
-  `${mentionPattern.source}|${globalMessageIdMention.source}|${pluralMention}`,
+  `${mentionPattern.source}|${globalMessageIdMention.source}|${pluralListStart}`,
   'g',
 )
 
@@ -69,7 +67,11 @@ export function splitMentions(text: string): (string | Mention)[] {
     if (match[6] !== undefined) {
       parts.push(messageMention(match[0], match[6]))
       let at = match.index + match[0].length
-      for (let next = listedId.exec(text.slice(at)); next; next = listedId.exec(text.slice(at))) {
+      for (
+        let next = nextListedIdAfterAnAside.exec(text.slice(at));
+        next;
+        next = nextListedIdAfterAnAside.exec(text.slice(at))
+      ) {
         const [whole, aside, joiner, id] = next
         if (aside) parts.push(...splitMentions(aside))
         parts.push(joiner, messageMention(id, id))
@@ -103,27 +105,24 @@ export function splitMentions(text: string): (string | Mention)[] {
 const bareUrl = /(?<![\w/:@.-])https?:\/\/[^\s<>"'`]+/g
 const trailing = /[.,;:!?*_~'"]+$/
 
-/** `raw` as an http(s) URL without the punctuation and unmatched `)` that end the sentence around it. */
-function trimmedUrl(raw: string) {
+function urlWithoutTheSentencePunctuationAroundIt(raw: string) {
   let url = raw.replace(trailing, '')
   while (url.endsWith(')') && url.split('(').length < url.split(')').length)
     url = url.slice(0, -1).replace(trailing, '')
   return isWebUrl(url) ? url : undefined
 }
 
-/** True only for an absolute http or https URL, so no text ever becomes a script or other-scheme link. */
 export function isWebUrl(text: string) {
   if (/\s/.test(text) || !URL.canParse(text)) return false
   const { protocol } = new URL(text)
   return protocol === 'http:' || protocol === 'https:'
 }
 
-/** Plain text split into its http(s) URLs, mentions and the text between, for prose that is not Markdown. */
 export function splitLinks(text: string): (string | { text: string; href: string })[] {
   const parts: (string | { text: string; href: string })[] = []
   let last = 0
   for (const match of text.matchAll(bareUrl)) {
-    const url = trimmedUrl(match[0])
+    const url = urlWithoutTheSentencePunctuationAroundIt(match[0])
     if (!url || match.index < last) continue
     parts.push(...splitMentions(text.slice(last, match.index)), {
       text: url,
