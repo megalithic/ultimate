@@ -31,7 +31,7 @@ it('lists running projects with each one’s stats from its status, this one’s
           result: {
             busy: 2,
             idle: 4,
-            questions: { count: 1 },
+            waiting: 1,
             failures: [{}],
             providers: [null, { provider: 'a', state: 'ok' }, { provider: 'b', state: 'failing' }],
             head: { behind: 3 },
@@ -57,7 +57,7 @@ it('lists running projects with each one’s stats from its status, this one’s
     system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
     invoke: async (...call: unknown[]) => {
       invoked.push(call.slice(0, 3))
-      return { busy: 1, idle: 0, questions: { count: 3 }, extensions: [] }
+      return { busy: 1, idle: 0, waiting: 3, extensions: [] }
     },
   })
   try {
@@ -70,7 +70,7 @@ it('lists running projects with each one’s stats from its status, this one’s
         current: true,
         busy: 1,
         idle: 0,
-        questions: 3,
+        waiting: 3,
         brokenExtensions: 0,
       },
       {
@@ -79,7 +79,7 @@ it('lists running projects with each one’s stats from its status, this one’s
         current: false,
         busy: 2,
         idle: 4,
-        questions: 1,
+        waiting: 1,
         failed: 1,
         failingProviders: ['b'],
         behind: 3,
@@ -122,7 +122,7 @@ it('names the Tailscale port of each project the registry knows, for pages opene
       },
     ],
     system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
-    invoke: async () => ({ busy: 0, questions: { count: 0 } }),
+    invoke: async () => ({ busy: 0, waiting: 0 }),
   })
   const projects = await list(host, new AbortController().signal)
   // Only a numeric port counts; a project the registry does not hold, or holds without one, has none.
@@ -208,7 +208,7 @@ it('adds each machine in remotes with its own running projects, and lists one th
               tailnetPort: 4747,
               named: { domain: 'example.dev', origin: 'https://my-app.laptop.example.dev' },
               busy: 1,
-              questions: 0,
+              waiting: 0,
               idle: 2,
               failingProviders: ['b', 3],
               behind: 'x',
@@ -256,7 +256,7 @@ it('adds each machine in remotes with its own running projects, and lists one th
     userHome,
     projects: async () => [{ name: 'here', current: true }],
     system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
-    invoke: async () => ({ busy: 0, questions: { count: 0 } }),
+    invoke: async () => ({ busy: 0, waiting: 0 }),
   })
   try {
     const signal = new AbortController().signal
@@ -264,7 +264,7 @@ it('adds each machine in remotes with its own running projects, and lists one th
     // published on its tailnet are listed, over HTTPS on the host it was reached on. Rows it got from other machines,
     // this machine's own remotes entry and an address that is no URL are left out, and so is a name outside its domain.
     expect(await list(host, signal)).toEqual([
-      { name: 'here', url: 'http://127.0.0.1:4747', current: true, busy: 0, questions: 0 },
+      { name: 'here', url: 'http://127.0.0.1:4747', current: true, busy: 0, waiting: 0 },
       {
         name: 'my-app',
         url: 'https://127.0.0.1:4747',
@@ -272,7 +272,7 @@ it('adds each machine in remotes with its own running projects, and lists one th
         machine: 'laptop',
         named: { domain: 'example.dev', origin: 'https://my-app.laptop.example.dev' },
         busy: 1,
-        questions: 0,
+        waiting: 0,
         idle: 2,
       },
       { name: 'spoofed', url: 'https://127.0.0.1:4749', current: false, machine: 'laptop' },
@@ -280,7 +280,7 @@ it('adds each machine in remotes with its own running projects, and lists one th
     ])
     expect(asked).toEqual([['/api/extensions/projects/actions/list', { args: { local: true } }]])
     expect(await list(host, signal, true)).toEqual([
-      { name: 'here', url: 'http://127.0.0.1:4747', current: true, busy: 0, questions: 0 },
+      { name: 'here', url: 'http://127.0.0.1:4747', current: true, busy: 0, waiting: 0 },
     ])
   } finally {
     laptop.close()
@@ -296,9 +296,7 @@ it('lists the remotes entries of a machine without the projects list, with each 
     response.statusCode = listing ? 404 : 200
     response.end(
       JSON.stringify(
-        listing
-          ? { error: 'Unknown extension action' }
-          : { result: { busy: 1, questions: { count: 2 } } },
+        listing ? { error: 'Unknown extension action' } : { result: { busy: 1, waiting: 2 } },
       ),
     )
   })
@@ -315,11 +313,11 @@ it('lists the remotes entries of a machine without the projects list, with each 
     userHome,
     projects: async () => [],
     system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
-    invoke: async () => ({ busy: 0, questions: { count: 0 } }),
+    invoke: async () => ({ busy: 0, waiting: 0 }),
   })
   try {
     expect(await list(host, new AbortController().signal)).toEqual([
-      { name: 'bot', url, current: false, machine: 'old-box', busy: 1, questions: 2 },
+      { name: 'bot', url, current: false, machine: 'old-box', busy: 1, waiting: 2 },
     ])
   } finally {
     older.close()

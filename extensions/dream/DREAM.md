@@ -90,7 +90,10 @@ On `dream.ready`, call `prepare` once:
 - `handoff`: a fresh handover, written now: what is open and how far each got, what landed from the dream, the
   decisions and the user's corrections, and what to do next (Markdown, at most 12,000 characters).
 
-It puts the Fall asleep card in your conversation and pins it in the status line. Then tell the user in your final answer what
+It puts the Fall asleep card in your conversation and pins it in the status line. It also lists the open work: every
+branch and side chat not concluded, and every open question card. The new chapter's first input lists them again,
+and `prepare` answers with `unmentioned`: the ones your handoff does not name as `#id`. Name each in the handoff with
+what it needs, or conclude it, and call `prepare` again until that list is empty. Then tell the user in your final answer what
 the chapter carries, and that the card's Fall asleep button switches when they are ready. Only they press it. Fall
 asleep refuses while any conversation, branches included, is busy and names them; a branch still
 running is finished or stopped first, and one waiting on an answer should be named in the handover. `prepare` again
@@ -152,9 +155,14 @@ return totals
   lessons a check now prevents. Merge overlaps, update what is outdated or contradicted, and add lessons later
   conversations taught that nobody remembered and that pass the test. Output add/update/delete ops, each with reason
   and evidence (the memory review in extensions/lineage/README.md). Never drop or weaken the memory about the user, and keep `archive` memories:
-  they point at shelved features (the `archive` skill); only check that the file each names still exists.
-- **failures** — what failed often: `watchdog.failure` cards, tool and action errors in the trace, retries, reactor
-  failures, lander rejections, runs the user had to stop. Group by cause; for the top ones propose a fix.
+  each holds a shelved feature's entry (the `archive` skill); when the entry names a `refs/archive/<slug>`, only check that
+  it still exists.
+- **failures** — what failed often. Start from the trace: read the chapter with `ultimate.trace` in `since`/`until`
+  windows, keep the rows with `ok: false` (tool, action, reactor and model calls), and group them by the entry that
+  made the call (`conversation` and `entry`, cited as `#conversation/entry`), then by error: a script that retried one
+  call ten times is one failure, not ten. Rows without an `entry` (agent model calls) stay separate, cited by trace
+  row id. Then add lander rejections, runs the user had to stop, and `watchdog.failure` cards: those report only
+  failures watchdog will not retry further, so a chapter often has none. Group by cause; for the top ones propose a fix.
 - **tools** — `stats` (with `since` set to the previous dream's time when the prompt names one; without it, the
   chapter's trace, which begins after the last chapter's dream) gives calls, failures, mean, p50 and p95 duration,
   enabled tools never called, and the frequent errors with their start and, for long ones, their end (`tail`), where the real cause is often named. Explain the numbers: why a

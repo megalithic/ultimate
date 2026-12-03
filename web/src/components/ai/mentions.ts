@@ -5,7 +5,7 @@ const quantity =
 const name = '[\\w-](?:[\\w.-]*[\\w-])?'
 const projectName = '[A-Za-z_.](?:[\\w.-]*[\\w-])?'
 const globalMessageIdMention = new RegExp(
-  `(?<![\\w/#&-])(?:[Mm]essage|[Cc]ard) (\\d+)(?:@(${projectName})(?::(${name}))?)?(?![\\w/@]|[.:]\\w|${quantity})`,
+  `(?<![\\w/#&-])(?:[Mm]essage[ \\t]|[Cc]ard[ \\t]#?)(\\d+)(?:@(${projectName})(?::(${name}))?)?(?![\\w/@]|[.,:]\\d|[.:]\\w|${quantity})`,
   'g',
 )
 const anyMention = new RegExp(`${mentionPattern.source}|${globalMessageIdMention.source}`, 'g')
@@ -14,6 +14,8 @@ export const mentionHref = (conversation: string, entry?: string) =>
   `#conversation-${conversation}${entry ? `-${entry}` : ''}`
 export const messageHref = (message: string, project?: string, machine?: string) =>
   `#message-${message}${project ? `@${project}${machine ? `:${machine}` : ''}` : ''}`
+
+export const messageMentionHref = (message: string) => `#message-${message}`
 
 export function parseMention(href: string) {
   const match = /^#conversation-(\d+)(?:-(\d+))?$/.exec(href)
@@ -38,6 +40,11 @@ export function parseRemoteMessageMention(href: string) {
     ? { message, project: match[2], ...(match[3] ? { machine: match[3] } : {}) }
     : undefined
 }
+
+export const isMentionHref = (href: string) =>
+  parseMention(href) !== undefined ||
+  parseMessageMention(href) !== undefined ||
+  parseRemoteMessageMention(href) !== undefined
 
 type Mention = { text: string; href: string } & (
   | { conversation: string; entry?: string }
@@ -119,12 +126,20 @@ export function remarkMentions() {
   const visit = (node: Node) => {
     const preservesExistingLink = () => node.type === 'link' || node.type === 'linkReference'
     if (!node.children || preservesExistingLink()) return
+    let insideHtmlLink = false
     node.children = foldGfmEmailAutolinksIntoMentions(node.children).flatMap((child) => {
-      if (child.type !== 'text' || !child.value || !/#|message |card /i.test(child.value)) {
+      if (child.type === 'html' && child.value) {
+        if (/^<a[\s>]/i.test(child.value)) insideHtmlLink = true
+        if (/^<\/a\s*>/i.test(child.value)) insideHtmlLink = false
+      }
+      if (insideHtmlLink) return [child]
+      if (child.type !== 'text' || !child.value) {
         visit(child)
         return [child]
       }
-      return splitMentions(child.value).map((part) =>
+      const parts = splitMentions(child.value)
+      if (parts.length === 1 && typeof parts[0] === 'string') return [child]
+      return parts.map((part) =>
         typeof part === 'string'
           ? { type: 'text', value: part }
           : { type: 'link', url: part.href, children: [{ type: 'text', value: part.text }] },

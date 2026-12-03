@@ -52,10 +52,12 @@ inline-code and code-block renderers as plain components under `link`, `inlineCo
 "Open external link?" before opening a new tab. A link still streaming stays text and never reaches a renderer.
 Link renderers compose in discovery order, with `core` as the fallback. Return `core` for links you leave alone.
 `instance` renders links to its previews as chips that open in the window. `Markdown` also turns `#id` and `#id/entry` mentions (three or more digits, outside
-code and links) into `#conversation-<id>[-<entry>]` links, and `message <id>` or `card <id>` into `#message-<id>` links
-(`message <id>@<project>[:<machine>]` into `#message-<id>@<project>[:<machine>]`, a message on another project's Ultimate).
-`MentionText` does the same for plain text. `conversations` renders those of known conversations as their feature chip,
-others stay text; `messages` renders message links that open and highlight the card, including a card sent from codemode.
+code and links) into `#conversation-<id>[-<entry>]` links, and `message <id>`, `card <id>` or `card #<id>` (a space or
+tab between) into `#message-<id>` links (`message <id>@<project>[:<machine>]` into `#message-<id>@<project>[:<machine>]`,
+a message on another project's Ultimate). `MentionText` does the same for plain text. `conversations` renders those of
+known conversations as their feature chip, others stay text; `inbox` renders those of cards to the user (a waiting card
+opens in the Inbox, a settled one in the branch that asked it); `messages` renders the other message links, which open
+and highlight the message, including a card sent from codemode.
 Quantities such as `message 5 seconds` stay text. Dotted project mentions stay message links, not GFM email links;
 ordinary emails and explicit Markdown links are unchanged. Cross-project links resolve a known instance before opening
 a tab, reused by its resolved origin; a remote viewer uses that instance's tailnet address rather than its loopback.

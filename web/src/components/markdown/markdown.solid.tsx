@@ -47,12 +47,7 @@ import {
   parse,
 } from './parse.ts'
 import type { Element, ElementContent } from './parse.ts'
-import {
-  parseMention,
-  parseMessageMention,
-  parseRemoteMessageMention,
-  splitMentions,
-} from '../ai/mentions.ts'
+import { isMentionHref, splitMentions } from '../ai/mentions.ts'
 
 type Rendered = { extension: string; version: number; component: Component<never> }
 
@@ -121,9 +116,7 @@ function Anchor(props: {
 }) {
   const renderers = createMemo(() => linkRenderers(useExtensions()()) as Rendered[])
   const core = () =>
-    parseMention(props.href) ||
-    parseMessageMention(props.href) !== undefined ||
-    parseRemoteMessageMention(props.href) ? (
+    isMentionHref(props.href) ? (
       props.children
     ) : (
       <ConfirmedLink

@@ -33,11 +33,11 @@ import {
 import {
   contains,
   createLander,
-  activeLandingCards,
   hasPendingLanderReport,
   landerCheckout,
   landerPath,
   landsThroughPullRequests,
+  landerSettings,
   log,
   prOnlyLanding,
 } from './lander.ts'
@@ -88,10 +88,6 @@ export async function landingPending(tx: Tx, id: ConversationId) {
     index.queue.some((item) => item.conversationId === id) ||
     (await hasPendingLanderReport(tx, index, id))
   )
-}
-
-export async function pendingLandingCards(tx: Tx) {
-  return activeLandingCards(tx, await tx.doc(Workspaces, ROOT_CONVERSATION_ID))
 }
 
 const tasksStartedByThisModule = new Set<number>()
@@ -235,17 +231,6 @@ export function workspaces(host: Host) {
     working,
     conclude: async (tx, id) =>
       void (await host.need(ConversationsApi).concludeIn(tx, [id], 'landing')),
-    reserveLanding: async (tx, id, result) => {
-      await host.want(Branches)?.reserveLanding(tx, id, result)
-    },
-    retireLanding: async (tx, result) => {
-      await host.want(Branches)?.retireLanding(tx, result)
-    },
-    submitLanding: async (tx, to, input, id, result) => {
-      const messages = host.want(Branches)
-      if (messages) await messages.submitLanding(tx, to, input, id, result)
-      else await to.admit(tx, input)
-    },
     release: (id, context) => release([id], context),
   })
   async function settleLanded(
@@ -763,6 +748,15 @@ export function workspaces(host: Host) {
       host.notice(`Kept ${kept.length} unrecorded worktrees with changes: ${kept.join(', ')}`)
     return kept
   }
+  async function refuseLanderBypass(source: string, target: string) {
+    const { checks, push } = await landerSettings(host)
+    if (!checks?.length && !push) return
+    const project = await git(host.projectRoot, 'rev-parse', '--show-toplevel')
+    if (source !== (await realpath(project))) return
+    throw new Error(
+      `${target} in ${source} takes code only through its lander, which runs checks or pushes. Hand this child's commits to a branch: it merges them in its own workspace and finishes with \`workspace submit\`.`,
+    )
+  }
   async function land(id: ConversationId, context: Context): Promise<LandResult> {
     const record = await get(id, context)
     if (!record) throw new Error('Conversation has no workspace')
@@ -779,6 +773,7 @@ export function workspaces(host: Host) {
         throw new Error(`Target branch changed; check out ${workspace.target} first`)
       if ((await git(workspace.path, 'symbolic-ref', '--short', 'HEAD')) !== workspace.branch)
         throw new Error('Workspace branch changed')
+      await refuseLanderBypass(source, workspace.target)
       const tip = await git(workspace.path, 'rev-parse', 'HEAD')
       const head = await git(source, 'rev-parse', 'HEAD')
       const integrated = await git(source, 'merge-base', '--is-ancestor', tip, head).then(

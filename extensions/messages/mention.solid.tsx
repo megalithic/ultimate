@@ -22,12 +22,13 @@ export function MessageMentionLink(props: {
     const item = message()
     return item && !cardOf(item) && item.remote?.id !== undefined ? item.remote : undefined
   })
+  const cardToUser = () => message()?.to === 'user' && typeof message()?.from === 'number'
   const first = () => message()?.text.split('\n', 1)[0]
   return (
     <Show
       when={elsewhere()}
       fallback={
-        <Show when={id() !== undefined} fallback={props.core}>
+        <Show when={id() !== undefined && !cardToUser()} fallback={props.core}>
           <a
             class={chip}
             data-conversation-mention
