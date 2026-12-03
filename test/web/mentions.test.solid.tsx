@@ -324,4 +324,8 @@ it('keeps every line of a fenced block in plain text unlinked, closed, unclosed 
   expect(
     links('```\nhttps://x.dev/in\n~~~\nhttps://x.dev/still-in\n```\nhttps://x.dev/out'),
   ).toEqual([['https://x.dev/out', 'https://x.dev/out']])
+  expect(links('```https://x.dev/a``` and\n``` `x` https://x.dev/b')).toEqual([
+    ['https://x.dev/a', 'https://x.dev/a'],
+    ['https://x.dev/b', 'https://x.dev/b'],
+  ])
 })

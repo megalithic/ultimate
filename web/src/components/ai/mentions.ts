@@ -147,7 +147,7 @@ function splitMentionsAcross(segments: readonly (string | undefined)[]) {
   return pieces
 }
 
-const fenceLine = /^ {0,3}(`{3,}|~{3,})/
+const fenceLine = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/
 
 function fencedBlocks(text: string) {
   const blocks: { from: number; to: number }[] = []
