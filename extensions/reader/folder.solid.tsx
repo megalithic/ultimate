@@ -124,9 +124,11 @@ export function FolderEntries(props: {
             onClick={() => props.onOpen(file.path)}
           >
             <span class="truncate">{file.title ?? file.name}</span>
-            <span class="truncate font-mono text-[10.5px] text-muted-foreground/70">
-              {file.title ? `${file.name} · ` : ''}
-              {formatAgo(file.mtime, now(), { ago: true })}
+            <span class="flex min-w-0 gap-1.5 font-mono text-[10.5px] text-muted-foreground/70">
+              <Show when={file.title}>
+                <span class="truncate">{file.name}</span>
+              </Show>
+              <span class="shrink-0">{formatAgo(file.mtime, now(), { ago: true })}</span>
             </span>
           </Button>
         )}
