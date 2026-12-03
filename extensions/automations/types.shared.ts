@@ -121,6 +121,7 @@ export function fireText(line: string, stdout: boolean): string | undefined {
 export function doneText(line: string, stdout: boolean): string | undefined {
   return stdout && /^DONE(?:\s|$)/.test(line) ? line.slice(4).trim() : undefined
 }
+export const okLine = (line: string, stdout: boolean) => stdout && /^OK(?:\s|$)/.test(line)
 export function errorText(line: string, stdout: boolean): string | undefined {
   return stdout && /^ERROR(?:\s|$)/.test(line) ? line.slice(5).trim() : undefined
 }

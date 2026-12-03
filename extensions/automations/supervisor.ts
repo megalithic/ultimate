@@ -40,6 +40,7 @@ import {
   FAILURE_LIMIT,
   fireText,
   isId,
+  okLine,
   isSlug,
   STANDING,
   trimLog,
@@ -138,8 +139,8 @@ type Run = {
   active: boolean
   afterFire: boolean
   done?: string
+  reportsChecks?: boolean
   errorsSince?: number
-  lastErrorAt?: number
   queue: Promise<void>
   cleanup?: Promise<void>
   error?: string
@@ -685,18 +686,16 @@ export function supervisor(
         const done = doneText(text, stdout)
         if (done !== undefined) run.done = done
         if (!stdout) continue
+        if (okLine(text, stdout)) run.reportsChecks = true
         const error = errorText(text, stdout)
         const at = Date.now()
-        const quietSinceLastError =
-          run.lastErrorAt === undefined || at - run.lastErrorAt > errorOnlyLimit() / 3
         if (error === undefined) {
           delete run.errorsSince
-          delete run.lastErrorAt
           onlyErrors = undefined
           continue
         }
-        if (run.errorsSince === undefined || quietSinceLastError) run.errorsSince = at
-        run.lastErrorAt = at
+        if (!run.reportsChecks) continue
+        run.errorsSince ??= at
         if (at - run.errorsSince >= errorOnlyLimit())
           onlyErrors = `Printed only ERROR lines for ${formatDuration(at - run.errorsSince)}; the last: ${error || '(no text)'}`
       }
