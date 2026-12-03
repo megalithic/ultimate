@@ -26,7 +26,7 @@ export const MentionLink: LinkRenderer = (props) => {
     <Show when={conversation()} fallback={props.core}>
       {(row) => (
         <a
-          class="inline-flex max-w-[min(100%,26rem)] min-w-0 items-baseline align-baseline text-link [&_[data-conversation-ref]_*]:text-inherit [&_[data-feature]]:hidden"
+          class="inline-flex max-w-[min(100%,26rem)] min-w-0 items-baseline align-baseline text-link [&_[data-conversation-ref]_*:not([data-feature])]:text-inherit"
           data-conversation-mention={row().id}
           href={`?conversation=${row().id}`}
           onClick={open}
