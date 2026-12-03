@@ -26,16 +26,21 @@ import {
 import type { Group, GroupProcess } from '../../lib/process-group.ts'
 import { readSecret, validateName } from '../../lib/secrets.ts'
 import { Standing, SubagentsApi } from '../subagents/api.ts'
+import { ConversationsApi } from '../conversations/api.ts'
 import { MessagesApi } from '../messages/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
 import { Done, Escalated, Exited, Started } from './refs.ts'
 import { describeSchedule } from './schedule.ts'
+import { formatDuration } from '../../lib/format.shared.ts'
 import type { Automations as Ledger } from './server.ts'
 import {
   doneText,
+  ERROR_ONLY_FAILS_AFTER_MS,
+  errorText,
   FAILURE_LIMIT,
   fireText,
   isId,
+  okLine,
   isSlug,
   STANDING,
   trimLog,
@@ -72,6 +77,10 @@ function validId(value: unknown): string {
 const MANIFEST = 'automation.json'
 const FAILURE_RESET_AFTER_RUNNING_MS = 3600_000
 const MAX_UNTERMINATED_OUTPUT_BYTES = 256 * 1024
+const errorOnlyLimit = () =>
+  Number(process.env.ULTIMATE_AUTOMATION_ERROR_LIMIT_MS) || ERROR_ONLY_FAILS_AFTER_MS
+const SINGLE_PASS =
+  'Process exited with code 0 without printing DONE. A script must keep watching: loop, sleeping between checks, until it prints FIRE (a one-shot ends there), or print DONE <why> and exit 0 to stop on purpose. A script that checks once and exits fails every time.'
 const exists = (path: string) =>
   access(path).then(
     () => true,
@@ -104,7 +113,7 @@ const committedManifest = ({ to, ...rest }: Manifest) => ({
 type Delivery = {
   sub: Automation
   event: number | string
-  kind: 'writing' | 'fired' | 'finished' | 'failed' | 'escalated'
+  kind: 'writing' | 'fired' | 'finished' | 'failed' | 'escalated' | 'ended'
   text: string
   targets: Subscriber[]
   reset?: Reset
@@ -130,11 +139,24 @@ type Run = {
   active: boolean
   afterFire: boolean
   done?: string
+  reportsChecks?: boolean
+  errorsSince?: number
   queue: Promise<void>
   cleanup?: Promise<void>
   error?: string
   finished?: boolean
   stopped?: 'pause' | 'restart' | 'shutdown'
+}
+
+export async function concludeWatcher(
+  host: ExtensionHost,
+  tx: Tx,
+  watcher: ConversationId,
+  by: ConversationId | 'user',
+) {
+  const conversations = host.need(ConversationsApi)
+  if (!(await conversations.concludedIn(tx)).has(watcher))
+    await conversations.concludeIn(tx, [watcher], by)
 }
 
 export function supervisor(
@@ -353,13 +375,15 @@ export function supervisor(
             ? `${brief(sub)}\nWrite and briefly test run, then use automation resume {id:"${sub.id}"}. Ending your turn before resume or escalate escalates it.`
             : kind === 'failed'
               ? `Automation ${sub.id} "${sub.name}" failed (${sub.script!.failures ?? 1} of ${FAILURE_LIMIT} in a row; the ${FAILURE_LIMIT}rd escalates by itself): ${text}\nInvestigate, fix run, and use automation resume, or automation escalate with a clear reason when it cannot work. Ending your turn without resuming escalates it.\n${sub.scope === 'project' ? `${brief(sub)}\n` : ''}Last 50 log lines:\n${await tail(sub.id)}`
-              : `Automation ${sub.id} "${sub.name}" ${kind}${
-                  text.trim()
-                    ? `: ${text}`
-                    : kind === 'fired' && sub.schedule
-                      ? ` (${describeSchedule(sub.schedule)})`
-                      : ''
-                }`
+              : kind === 'ended'
+                ? `Automation ${sub.id} "${sub.name}" ended without firing${text.trim() ? `: ${text}` : ''}`
+                : `Automation ${sub.id} "${sub.name}" ${kind}${
+                    text.trim()
+                      ? `: ${text}`
+                      : kind === 'fired' && sub.schedule
+                        ? ` (${describeSchedule(sub.schedule)})`
+                        : ''
+                  }`
         const alreadyMessagedUltimate =
           kind === 'escalated'
             ? (await runtime.snapshot(Standing, ROOT_CONVERSATION_ID, ctx))?.ultimate
@@ -498,11 +522,12 @@ export function supervisor(
       const stopped = !!run?.stopped || reloadStableProcessState.closing
       if (!stopped && sub.script!.state !== 'running' && !done) return
       const said = run?.done
-      const cleanRecurringExit =
-        !sub.script!.once && !stopped && !done && said !== undefined && code === 0
+      const cleanExit = !stopped && !done && said !== undefined && code === 0 && error === undefined
       const now = Date.now()
-      const failed = !cleanRecurringExit && !stopped && !done
-      if (cleanRecurringExit) {
+      const failed = !cleanExit && !stopped && !done
+      if (cleanExit || done)
+        await concludeWatcher(host, tx, sub.script!.conversationId, sub.script!.conversationId)
+      if (cleanExit) {
         sub.script!.state = 'stopped'
         sub.enabled = false
         await drop(tx, sub, 'stopped')
@@ -520,10 +545,16 @@ export function supervisor(
         code,
         ...(signal ? { signal } : {}),
       })
-      if (cleanRecurringExit) await host.emit(tx, Done, { id, ...(said ? { text: said } : {}) })
-      else if (sub.script!.state === 'done') sub.enabled = false
+      if (cleanExit) {
+        await host.emit(tx, Done, { id, ...(said ? { text: said } : {}) })
+        if (sub.script!.once) await deliver(tx, sub, event.id, 'ended', said)
+      } else if (sub.script!.state === 'done') sub.enabled = false
       else if (failed) {
-        const reason = error ?? `Process exited with code ${code}${signal ? ` (${signal})` : ''}`
+        const reason =
+          error ??
+          (code === 0 && said === undefined
+            ? SINGLE_PASS
+            : `Process exited with code ${code}${signal ? ` (${signal})` : ''}`)
         if (sub.script!.failures! >= FAILURE_LIMIT)
           await escalate(tx, sub, `Failed ${sub.script!.failures} times in a row: ${reason}`)
         else {
@@ -648,11 +679,31 @@ export function supervisor(
       const trimmed = trimLog(output)
       if (trimmed !== output) await writeFile(path, trimmed)
       const fires: string[] = []
+      let onlyErrors: string | undefined
       for (const { text, stdout } of batch) {
         const fire = fireText(text, stdout)
         if (fire !== undefined) fires.push(fire)
         const done = doneText(text, stdout)
         if (done !== undefined) run.done = done
+        if (!stdout) continue
+        if (okLine(text, stdout)) run.reportsChecks = true
+        const error = errorText(text, stdout)
+        const at = Date.now()
+        if (error === undefined) {
+          delete run.errorsSince
+          onlyErrors = undefined
+          continue
+        }
+        if (!run.reportsChecks) continue
+        run.errorsSince ??= at
+        if (at - run.errorsSince >= errorOnlyLimit())
+          onlyErrors = `Printed only ERROR lines for ${formatDuration(at - run.errorsSince)}; the last: ${error || '(no text)'}`
+      }
+      if (onlyErrors && child.pid) {
+        run.error = onlyErrors
+        run.active = false
+        await cleanup(id, child.pid, run)
+        return
       }
       await host.harness().commit(async (tx) => {
         const saved = (await tx.doc(Automations)).automations[id]
