@@ -443,17 +443,90 @@ it('stops a recurring script that prints DONE and exits 0 without waking anyone 
   await until(async () => (await inputs(sub.script!.conversationId)).includes('automations.failed'))
   expect(await concluded(app, sub.script!.conversationId)).toBe(false)
   expect(await done()).toHaveLength(2)
+})
 
-  // A one-shot cannot DONE: exiting without a FIRE still fails, so its subscribers are not left waiting.
+it('stops a one-shot that gives up with DONE grey, and tells its subscribers once that it ended without firing', async () => {
+  // A one-shot with a deadline had no clean way to give up: DONE counted as a failure and escalated.
+  const { app, folder } = sharedFixture()
   const once = await create(app)
-  await writeRun(folder(once.id), 'echo DONE')
+  const subscriber = once.subscribers[0] as number
+  const inputs = async (id: number) =>
+    (
+      await (await app.harness.conversation(id as ConversationId, context))!.context(context)
+    ).entries.filter((e) => e.conversationId === id && e.kind.startsWith('automations.'))
+  await writeRun(folder(once.id), 'echo checking; echo DONE the window passed without CI')
   await call(app, 'resume', once.id)
-  await until(
-    async () =>
-      (await app.harness.snapshot(Automations, context))!.automations[once.id].script!.state ===
-      'investigating',
-  )
-  expect(await done()).toHaveLength(2)
+  await until(async () => (await inputs(subscriber)).length === 1)
+  expect((await inputs(subscriber)).map((e) => [e.kind, e.data])).toEqual([
+    ['automations.ended', { id: once.id, name: 'Watch', text: 'the window passed without CI' }],
+  ])
+  expect((await app.harness.snapshot(Automations, context))!.automations[once.id]).toMatchObject({
+    enabled: false,
+    fires: 0,
+    script: { state: 'stopped', exitCode: 0 },
+  })
+  expect(
+    (await app.harness.snapshot(Automations, context))!.automations[once.id].script!.failures,
+  ).toBeUndefined()
+  expect(await concluded(app, once.script!.conversationId)).toBe(true)
+  expect((await inputs(once.script!.conversationId)).map((e) => e.kind)).toEqual([
+    'automations.writing',
+  ])
+})
+
+it('tells the watcher of a single-pass script that exits 0 without FIRE or DONE to loop', async () => {
+  // Watchers resumed single-pass scripts unchanged after "Process exited with code 0" until they escalated.
+  const { app, folder } = sharedFixture()
+  const once = await create(app)
+  await writeRun(folder(once.id), 'echo checks still pending')
+  await call(app, 'resume', once.id)
+  const failures = async () =>
+    (
+      await (await app.harness.conversation(once.script!.conversationId, context))!.context(context)
+    ).entries.filter((e) => e.kind === 'automations.failed')
+  await until(async () => (await failures()).length === 1)
+  const text = ((await failures())[0].data as { text: string }).text
+  expect(text).toContain('without printing DONE')
+  expect(text).toContain('loop')
+  expect((await app.harness.snapshot(Automations, context))!.automations[once.id]).toMatchObject({
+    script: { state: 'investigating', exitCode: 0, failures: 1 },
+  })
+})
+
+it('fails a script whose stdout is only ERROR lines for the limit, and a progress line restarts the clock', async () => {
+  // A script that caught its own errors stayed green "running" while every poll failed.
+  const { app, folder } = sharedFixture()
+  const previous = process.env.ULTIMATE_AUTOMATION_ERROR_LIMIT_MS
+  process.env.ULTIMATE_AUTOMATION_ERROR_LIMIT_MS = '1500'
+  try {
+    const sub = await create(app)
+    const get = async () => (await app.harness.snapshot(Automations, context))!.automations[sub.id]
+    const failures = async () =>
+      (
+        await (await app.harness.conversation(sub.script!.conversationId, context))!.context(
+          context,
+        )
+      ).entries.filter((e) => e.kind === 'automations.failed')
+    await writeRun(
+      folder(sub.id),
+      'i=0; while [ $i -lt 30 ]; do echo ERROR api unreachable; echo still checking; i=$((i+1)); sleep 0.1; done; echo ERROR api unreachable; while :; do echo ERROR api unreachable $i; i=$((i+1)); sleep 0.1; done',
+    )
+    await call(app, 'resume', sub.id)
+    await until(async () => (await failures()).length === 1)
+    const text = ((await failures())[0].data as { text: string }).text
+    expect(text).toMatch(/^Printed only ERROR lines for \d/)
+    expect(text).toContain('api unreachable')
+    expect(await get()).toMatchObject({
+      enabled: true,
+      script: { state: 'investigating', failures: 1 },
+    })
+    expect((await get()).script!.pid).toBeUndefined()
+    const log = await readFile(join(folder(sub.id), 'output.log'), 'utf8')
+    expect(log.split('\n').filter((line) => line === 'still checking')).toHaveLength(30)
+  } finally {
+    if (previous === undefined) delete process.env.ULTIMATE_AUTOMATION_ERROR_LIMIT_MS
+    else process.env.ULTIMATE_AUTOMATION_ERROR_LIMIT_MS = previous
+  }
 })
 
 it("keeps a later chapter's scripts in their own folder, apart from the first chapter's same id", async () => {

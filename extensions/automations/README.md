@@ -22,7 +22,12 @@ Exactly one per automation:
   (`extensions/dream/README.md`).
 - **Script.** `ask` instead of a schedule: a `watcher` agent writes an executable `run`, tests one bounded check by hand
   (nothing to report, ready, a transient error retried) and calls `automation resume {id}`. Stdout `FIRE [text]` fires; stderr and other stdout are progress. `once` (default true)
-  makes the first FIRE finish the automation. A recurring script may print `DONE [text]` and exit 0 to stop cleanly.
+  makes the first FIRE finish the automation. Any script may print `DONE [text]` and exit 0 to stop cleanly: it ends
+  `stopped`, and a one-shot that stops this way never fired, so its subscribers get one `automations.ended` input with
+  the text. Every script loops until it prints FIRE or DONE: an exit 0 without either is a failure whose text restates
+  this rule. Stdout `ERROR [text]` marks a failed check; when a script prints only `ERROR` lines on stdout for 30
+  minutes (`ULTIMATE_AUTOMATION_ERROR_LIMIT_MS` overrides it, for tests), the runner stops it as a failed run carrying
+  the last error. Any other stdout line restarts that clock, stderr does not touch it.
   Any other unplanned exit wakes only the watcher, to repair or escalate. The third failure in a row (a FIRE or an hour
   of running resets the count), or a watcher whose turn ends mid-repair, escalates instead: the script stops as
   `failed`, subscribers get `automations.escalated`, and @ultimate a message. Pausing stops the watcher's turn and
@@ -76,7 +81,7 @@ fire in UTC and from now (`next: 2026-11-20T13:00:00Z, in 18h`), so a wrong day 
   (default 50, at most 2000); `subscribe` / `unsubscribe {id, to?}` (default the caller); `escalate {id, reason}`;
   `delete` keeps files and conversations.
 
-Lifecycle events: `automations.started`, `.fired` `{id, text, fire}`, `.done`, `.exited`, `.escalated`.
+Lifecycle events: `automations.started`, `.fired` `{id, text, fire}`, `.done` (any clean `DONE` exit), `.exited`, `.escalated`.
 
 ## Script files
 
@@ -127,7 +132,7 @@ working (purple), watching or scheduled (green), paused and done (grey).
   row lists its runs. The panel follows the shown conversation: a watcher shows its script.
 - **Sidebar** (`sidebar.top`): up to five active automations, hidden when none; **status-line chip**: the active count
   in the worst colour. Both open the panel.
-- **Transcript:** the `automation` call and the inputs `automations.fired`, `.failed`, `.escalated`, `.writing` render
+- **Transcript:** the `automation` call and the inputs `automations.fired`, `.failed`, `.escalated`, `.writing`, `.ended` render
   as folding cards.
 - **Form:** New asks the trigger first. "When something happens" takes the ask in plain words, keep-watching, "Wake
   this conversation" (on by default) and an optional prompt; "On a schedule" takes name, prompt and a preset or raw
