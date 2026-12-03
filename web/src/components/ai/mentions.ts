@@ -147,12 +147,34 @@ function splitMentionsAcross(segments: readonly (string | undefined)[]) {
   return pieces
 }
 
-const fencedBlock = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|$)|$)/gm
+const fenceLine = /^ {0,3}(`{3,}|~{3,})/
+
+function fencedBlocks(text: string) {
+  const blocks: { from: number; to: number }[] = []
+  let open: { from: number; fence: string } | undefined
+  let at = 0
+  for (const line of text.split('\n')) {
+    const fence = fenceLine.exec(line)?.[1]
+    if (!open && fence) open = { from: at, fence }
+    else if (
+      open &&
+      fence?.[0] === open.fence[0] &&
+      fence.length >= open.fence.length &&
+      !line.slice(line.indexOf(fence) + fence.length).trim()
+    ) {
+      blocks.push({ from: open.from, to: at + line.length })
+      open = undefined
+    }
+    at += line.length + 1
+  }
+  if (open) blocks.push({ from: open.from, to: text.length })
+  return blocks
+}
 
 export function splitLinks(text: string): Linked[] {
   const kept: { from: number; to: number; part: Linked }[] = []
-  for (const match of text.matchAll(fencedBlock))
-    kept.push({ from: match.index, to: match.index + match[0].length, part: match[0] })
+  for (const block of fencedBlocks(text))
+    kept.push({ ...block, part: text.slice(block.from, block.to) })
   for (const match of text.matchAll(bareUrl)) {
     const url = urlWithoutTheSentencePunctuationAroundIt(match[0])
     const inKept = kept.some((span) => match.index < span.to && match.index >= span.from)

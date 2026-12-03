@@ -303,3 +303,25 @@ it('links an upper-case scheme and never a URL in a fenced block of plain text',
       .join(''),
   ).toBe(fenced)
 })
+
+it('keeps every line of a fenced block in plain text unlinked, closed, unclosed or empty', () => {
+  for (const fence of ['```', '~~~']) {
+    const closed = [
+      fence,
+      'echo ready',
+      'curl https://x.dev/in # card 5',
+      fence,
+      'https://x.dev/out',
+    ]
+    expect(links(closed.join('\n'))).toEqual([['https://x.dev/out', 'https://x.dev/out']])
+    expect(links(`${fence}\n${fence}\nhttps://x.dev/out`)).toEqual([
+      ['https://x.dev/out', 'https://x.dev/out'],
+    ])
+    expect(links(`before https://x.dev/a\n${fence}sh\none\nhttps://x.dev/in\ncard 5`)).toEqual([
+      ['https://x.dev/a', 'https://x.dev/a'],
+    ])
+  }
+  expect(
+    links('```\nhttps://x.dev/in\n~~~\nhttps://x.dev/still-in\n```\nhttps://x.dev/out'),
+  ).toEqual([['https://x.dev/out', 'https://x.dev/out']])
+})
