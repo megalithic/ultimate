@@ -111,16 +111,10 @@ function send(pid: number, name: NodeJS.Signals) {
   }
 }
 
-export function descendantsOutsideGroup(table: string, group: number, caller: number) {
+type ProcessRow = { pid: number; ppid: number; pgid: number; start: string }
+
+export function descendantsOutsideGroup(rows: ProcessRow[], group: number, caller: number) {
   groupTarget(group)
-  const rows = table
-    .trim()
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => {
-      const [pid, ppid, pgid] = line.trim().split(/\s+/).map(Number)
-      return { pid, ppid, pgid }
-    })
   const parents = new Map(rows.map(({ pid, ppid }) => [pid, ppid]))
   const protectedPids = new Set([0, 1])
   for (
@@ -142,40 +136,51 @@ export function descendantsOutsideGroup(table: string, group: number, caller: nu
     ...rows.filter(({ pgid }) => pgid === group).map(({ pid }) => pid),
   ])
   for (const pid of descendants) for (const child of children.get(pid) ?? []) descendants.add(child)
-  return rows
-    .filter(
-      ({ pid, pgid }) =>
-        Number.isSafeInteger(pid) &&
-        pid > 1 &&
-        pgid !== group &&
-        descendants.has(pid) &&
-        !protectedPids.has(pid),
-    )
-    .map(({ pid }) => pid)
+  return rows.filter(
+    ({ pid, pgid }) =>
+      Number.isSafeInteger(pid) &&
+      pid > 1 &&
+      pgid !== group &&
+      descendants.has(pid) &&
+      !protectedPids.has(pid),
+  )
 }
 
-function processTable() {
+function processTable(): ProcessRow[] {
   if (process.platform === 'darwin')
-    return execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8' })
-  const rows: string[] = []
-  for (const pid of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
-    let stat: string
-    try {
-      stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
-    } catch (error) {
-      if (isMissing(error)) continue
-      throw error
-    }
-    const [, ppid, pgid] = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
-    rows.push(`${pid} ${ppid} ${pgid}`)
-  }
-  return rows.join('\n')
+    return execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,lstart='], { encoding: 'utf8' })
+      .split('\n')
+      .flatMap((line) => {
+        const row = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*?)\s*$/.exec(line)
+        return row
+          ? [{ pid: Number(row[1]), ppid: Number(row[2]), pgid: Number(row[3]), start: row[4] }]
+          : []
+      })
+  const bootId = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
+  return readdirSync('/proc')
+    .filter((name) => /^\d+$/.test(name))
+    .flatMap((name) => {
+      let stat: string
+      try {
+        stat = readFileSync(`/proc/${name}/stat`, 'utf8')
+      } catch (error) {
+        if (isMissing(error)) return []
+        throw error
+      }
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+      return [
+        {
+          pid: Number(name),
+          ppid: Number(fields[1]),
+          pgid: Number(fields[2]),
+          start: `${bootId}:${fields[19]}`,
+        },
+      ]
+    })
 }
 
-function escapedDescendants(group: number) {
+export function escapedDescendants(group: number) {
   const escaped = descendantsOutsideGroup(processTable(), group, process.pid)
-    .map((pid) => ({ pid, start: identify(pid) }))
-    .filter(({ start }) => start !== undefined)
   return {
     count: escaped.length,
     send(name: NodeJS.Signals) {
@@ -365,10 +370,12 @@ export async function runGroup(
     stream.setEncoding('utf8')
     stream.on('data', onOutput)
   }
+  let stopping: Promise<void> | undefined
   const stop = () =>
-    child.pid === undefined
-      ? Promise.resolve()
-      : stopGroup(child.pid, { pidFile: options.pidFile, leader: group, grace })
+    (stopping ??=
+      child.pid === undefined
+        ? Promise.resolve()
+        : stopGroup(child.pid, { pidFile: options.pidFile, leader: group, grace }))
   const stopFailedWhileLeaderRunning = Promise.withResolvers<never>()
   const halt = () => {
     inProcess(

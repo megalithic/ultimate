@@ -103,11 +103,12 @@ export async function runLanderCheck(
       return { failure: `${output}\n${String(error)}`.trim(), cause: String(error) }
     }
     context.abortSignal?.throwIfAborted()
-    if (stopped) return { ...report(stopped, 'Failed tests so far:'), timedOut: true }
     const signalName = Object.entries(constants.signals).find(
       ([, number]) => exit.code > 128 && number === exit.code - 128,
     )?.[0]
     const reason = `exit ${exit.code}${signalName ? ` (${signalName})` : ''}`
+    if (stopped)
+      return { ...report(`${stopped}: ${reason}`, 'Failed tests so far:'), timedOut: true }
     if (exit.outOfMemory) return report(`Out of memory: ${reason}`, 'Failed tests so far:')
     if (exit.code !== 0) return report(reason, 'Failed tests:')
     const last = stripVTControlCharacters(output)

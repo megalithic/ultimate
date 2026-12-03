@@ -560,7 +560,7 @@ it.concurrent('names the configured setup timeout and stops a slow command', asy
   await f.service.ready(id, context)
   const workspace = (await f.service.get(id, context))!
   expect(workspace.state).toBe('failed')
-  expect(workspace.error).toContain('Timed out after 1.0s')
+  expect(workspace.error).toMatch(/Timed out after 1\.0s: exit \d+ \(SIG(TERM|KILL)\)/)
   expect(workspace.error).toContain('started')
   expect(performance.now() - began).toBeLessThan(8000)
 })

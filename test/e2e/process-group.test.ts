@@ -296,6 +296,36 @@ it('runs a group to its exit code and stops it on abort; an aborted signal runs 
   }
 })
 
+it('resolves an aborted run only after its escaped descendants are gone', async () => {
+  const directory = await temp('ultimate-process-group-')
+  const escapedFile = join(directory, 'escaped')
+  let escaped = 0
+  try {
+    const controller = new AbortController()
+    const { code } = await runGroup(
+      '/bin/sh',
+      [
+        '-c',
+        `perl -e 'setpgrp(0,0); exec @ARGV' /bin/sh -c 'trap "" TERM; echo $$ > "${escapedFile}"; echo ready; exec >/dev/null 2>&1; sleep 60' & wait`,
+      ],
+      {
+        cwd: directory,
+        pidFile: join(directory, 'run.pid'),
+        signal: controller.signal,
+        grace: 1000,
+        onOutput: () => controller.abort(),
+      },
+    )
+    escaped = Number(await readFile(escapedFile, 'utf8'))
+    expect(code).toBe(128 + 15)
+    // KILL is sent before runGroup resolves; 100 ms, under the 1 s grace, only lets the kernel finish it.
+    await until(() => !running(escaped), 100)
+  } finally {
+    if (escaped && running(escaped)) process.kill(escaped, 'SIGKILL')
+    await removeTemp(directory)
+  }
+})
+
 it('returns when a process outside the group keeps its output open', async () => {
   const directory = await temp('ultimate-process-group-')
   const pidFile = join(directory, 'escaped')
