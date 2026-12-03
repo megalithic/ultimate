@@ -271,3 +271,35 @@ it('links a URL written as inline code, keeping the code, and leaves fenced bloc
     ['http://localhost:4790/tidewave', 'http://localhost:4790/tidewave'],
   ])
 })
+
+it('keeps a list of cards going across a URL or inline code in an aside', () => {
+  expect(links('cards 41 (https://example.com/a), 42 and 43')).toEqual([
+    ['cards 41', '#message-41'],
+    ['https://example.com/a', 'https://example.com/a'],
+    ['42', '#message-42'],
+    ['43', '#message-43'],
+  ])
+  expect(
+    anchors('cards 41 (see `https://x.dev/a` and **this**), 42 and 43, then `cards 9` and #157029'),
+  ).toEqual([
+    ['#message-41', 'cards 41'],
+    ['https://x.dev/a', '<code>'],
+    ['#message-42', '42'],
+    ['#message-43', '43'],
+    ['#conversation-157029', '#157029'],
+  ])
+})
+
+it('links an upper-case scheme and never a URL in a fenced block of plain text', () => {
+  expect(links('Open HTTPS://Example.com/A now')).toEqual([
+    ['HTTPS://Example.com/A', 'HTTPS://Example.com/A'],
+  ])
+  const fenced =
+    'Run this:\n```sh\ncurl https://x.dev/a # card 5\n```\nthen https://x.dev/b\n~~~\nhttp://y.dev\n'
+  expect(links(fenced)).toEqual([['https://x.dev/b', 'https://x.dev/b']])
+  expect(
+    splitLinks(fenced)
+      .map((part) => (typeof part === 'string' ? part : part.text))
+      .join(''),
+  ).toBe(fenced)
+})

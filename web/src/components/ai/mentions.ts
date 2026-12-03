@@ -102,7 +102,7 @@ export function splitMentions(text: string): (string | Mention)[] {
   return parts
 }
 
-const bareUrl = /(?<![\w/:@.-])https?:\/\/[^\s<>"'`]+/g
+const bareUrl = /(?<![\w/:@.-])https?:\/\/[^\s<>"'`]+/gi
 const trailing = /[.,;:!?*_~'"]+$/
 
 function urlWithoutTheSentencePunctuationAroundIt(raw: string) {
@@ -118,20 +118,59 @@ export function isWebUrl(text: string) {
   return protocol === 'http:' || protocol === 'https:'
 }
 
-export function splitLinks(text: string): (string | { text: string; href: string })[] {
-  const parts: (string | { text: string; href: string })[] = []
-  let last = 0
+type Linked = string | { text: string; href: string }
+
+const opaque = '\uE000'
+
+function splitMentionsAcross(segments: readonly (string | undefined)[]) {
+  const pieces: (string | Mention)[][] = segments.map(() => [])
+  const starts: number[] = []
+  let length = 0
+  for (const text of segments) {
+    starts.push(length)
+    length += (text ?? opaque).length
+  }
+  const segmentAt = (offset: number) => starts.findLastIndex((start) => start <= offset)
+  let at = 0
+  for (const part of splitMentions(segments.map((text) => text ?? opaque).join(''))) {
+    const text = typeof part === 'string' ? part : part.text
+    if (typeof part !== 'string') pieces[segmentAt(at)].push(part)
+    else
+      for (let from = 0; from < text.length;) {
+        const segment = segmentAt(at + from)
+        const to = Math.min(text.length, (starts[segment + 1] ?? length) - at)
+        if (segments[segment] !== undefined) pieces[segment].push(text.slice(from, to))
+        from = to
+      }
+    at += text.length
+  }
+  return pieces
+}
+
+const fencedBlock = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|$)|$)/gm
+
+export function splitLinks(text: string): Linked[] {
+  const kept: { from: number; to: number; part: Linked }[] = []
+  for (const match of text.matchAll(fencedBlock))
+    kept.push({ from: match.index, to: match.index + match[0].length, part: match[0] })
   for (const match of text.matchAll(bareUrl)) {
     const url = urlWithoutTheSentencePunctuationAroundIt(match[0])
-    if (!url || match.index < last) continue
-    parts.push(...splitMentions(text.slice(last, match.index)), {
-      text: url,
-      href: url,
-    })
-    last = match.index + url.length
+    const inKept = kept.some((span) => match.index < span.to && match.index >= span.from)
+    if (url && !inKept)
+      kept.push({ from: match.index, to: match.index + url.length, part: { text: url, href: url } })
   }
-  parts.push(...splitMentions(text.slice(last)))
-  return parts
+  kept.sort((a, b) => a.from - b.from)
+  const segments: (string | undefined)[] = []
+  let last = 0
+  for (const span of kept) {
+    segments.push(text.slice(last, span.from), undefined)
+    last = span.to
+  }
+  segments.push(text.slice(last))
+  const pieces = splitMentionsAcross(segments)
+  return pieces.flatMap((piece, index) =>
+    segments[index] === undefined ? [kept[(index - 1) / 2].part] : piece,
+  )
 }
 
 type Node = {
@@ -182,21 +221,25 @@ export function remarkMentions() {
   const visit = (node: Node) => {
     const preservesExistingLink = () => node.type === 'link' || node.type === 'linkReference'
     if (!node.children || preservesExistingLink()) return
-    node.children = foldGfmEmailAutolinksIntoMentions(node.children).flatMap((child) => {
+    const children = foldGfmEmailAutolinksIntoMentions(node.children).map((child) => {
       const code = child.type === 'inlineCode' ? child.value?.trim() : undefined
-      if (code && isWebUrl(code)) return [{ type: 'link', url: code, children: [child] }]
-      if (child.type !== 'text' || !child.value || !/#|messages? |cards? /i.test(child.value)) {
+      return code && isWebUrl(code) ? { type: 'link', url: code, children: [child] } : child
+    })
+    const segments = children.map((child) =>
+      child.type === 'text' && child.value ? child.value : undefined,
+    )
+    const pieces = segments.some((text) => text && /#|messages? |cards? /i.test(text))
+      ? splitMentionsAcross(segments)
+      : undefined
+    node.children = children.flatMap((child, index) => {
+      if (!pieces || segments[index] === undefined) {
         visit(child)
         return [child]
       }
-      return splitMentions(child.value).map((part) =>
+      return pieces[index].map((part) =>
         typeof part === 'string'
           ? { type: 'text', value: part }
-          : {
-              type: 'link',
-              url: part.href,
-              children: [{ type: 'text', value: part.text }],
-            },
+          : { type: 'link', url: part.href, children: [{ type: 'text', value: part.text }] },
       )
     })
   }
