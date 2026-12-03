@@ -58,3 +58,21 @@ it('joins a thread to a listed alias even when the cap leaves its own path out',
   expect(listed.find((document) => document.path === '~/notes/a.md')?.thread).toBe(seven)
   expect(omitted(rest, listed)).toBe(0)
 })
+
+it('orders by the date each row shows: edited when the file is readable, else offered', () => {
+  const offered = [
+    { key: 'fresh-offer', path: '/d/old.md', title: 'Old file, offered just now', at: 900 },
+    { key: 'edited', path: '/d/edited.md', title: 'Edited recently', at: 10 },
+    { key: 'gone', path: '/d/gone.md', title: 'Unreadable', at: 300 },
+  ]
+  const listed = listDocuments(offered, {}, [
+    { path: '/d/old.md', readable: true, absolute: '/d/old.md', mtime: 100 },
+    { path: '/d/edited.md', readable: true, absolute: '/d/edited.md', mtime: 500 },
+    { path: '/d/gone.md', readable: false },
+  ])
+  expect(listed.map((document) => [document.key, document.mtime ?? document.at])).toEqual([
+    ['edited', 500],
+    ['gone', 300],
+    ['fresh-offer', 100],
+  ])
+})

@@ -30,7 +30,8 @@ The header's **Export** menu offers **HTML**, **PDF**, and **Markdown bundle**. 
 
 With no file open, the surface lists **Documents**: what other extensions offer through the `reader.documents` point
 (`points.ts`: `{ key, path, title, description?, conversation?, call?, at }`) plus every file with a thread, newest
-first. Each row shows its title, description, path and when it was edited; front-matter `title` and `description`, or
+first by the date each row shows: when the file was last edited, or when it was offered while Reader cannot read it
+yet. Each row shows its title, description, path and that date; front-matter `title` and `description`, or
 the first heading and sentence, come from the user-only `summaries { paths }` action, which reads only the first
 4 KB of each path Reader may already read. Clicking a row opens it, granting it first when it is not yet readable.
 The `#id` button shows the conversation it came from and, when `call` names the tool call that offered it, reveals that
@@ -44,10 +45,10 @@ block. The file is read again whenever the docked conversation's transcript chan
 focus, so the agent's edits show while you read. Every block, prose, comment cards, code, diagrams, tables and images
 alike, fills one centred, padded column up to 72rem.
 
-A quiet folder sidebar lists sibling markdown files and expandable subfolders; the current file is marked. Each file
-row shows its title (front-matter `title`, else its first `#` heading, else the filename) with the filename small and
-muted below, and its front-matter `description`, else its first sentence, on hover (`blocks.ts` `summaryOf`). Only
-the first 4 KB of each file are read for this, through a handle that does not follow symlinks; rows never wrap.
+A quiet folder sidebar lists sibling markdown files, most recently edited first, and expandable subfolders by name;
+the current file is marked. Each file row shows its title (front-matter `title`, else its first `#` heading, else the
+filename) with the filename and when it was edited small and muted below, and its front-matter `description`, else
+its first sentence, on hover (`blocks.ts` `summaryOf`). Only the first 4 KB of each file are read for this, through a handle that does not follow symlinks; rows never wrap.
 On phones, **Folder** opens the same navigation in a sheet. With four or more `##` sections, **On this page**
 links to each section and marks the section in view. Flat front matter `source`, `written`, `commit` and `by`
 appear as one muted provenance line under the title; the raw front matter remains available, collapsed.

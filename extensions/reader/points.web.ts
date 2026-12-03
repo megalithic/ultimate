@@ -81,7 +81,7 @@ export function listDocuments(
       at: 0,
       thread: thread.id,
     })
-  const recency = (document: ListedDocument) => Math.max(document.at, document.mtime ?? 0)
+  const recency = (document: ListedDocument) => document.mtime ?? document.at
   return [...byFile.values()].toSorted((a, b) => recency(b) - recency(a))
 }
 

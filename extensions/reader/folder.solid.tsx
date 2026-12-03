@@ -1,7 +1,7 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
-import { ROOT, useAction, errorMessage } from '@/sdk/solid'
+import { ROOT, useAction, errorMessage, formatAgo, useNow } from '@/sdk/solid'
 import { sectionsOf } from './blocks.shared.ts'
 import { openReader } from './link.solid.tsx'
 import { FolderAction } from './refs.ts'
@@ -96,6 +96,7 @@ export function FolderEntries(props: {
   conversation?: ConversationId
   onOpen: (path: string) => void
 }) {
+  const now = useNow(60_000)
   return (
     <div class="space-y-1">
       <p class="truncate font-mono">{props.data.folder || '/'}</p>
@@ -123,11 +124,10 @@ export function FolderEntries(props: {
             onClick={() => props.onOpen(file.path)}
           >
             <span class="truncate">{file.title ?? file.name}</span>
-            <Show when={file.title}>
-              <span class="truncate font-mono text-[10.5px] text-muted-foreground/70">
-                {file.name}
-              </span>
-            </Show>
+            <span class="truncate font-mono text-[10.5px] text-muted-foreground/70">
+              {file.title ? `${file.name} · ` : ''}
+              {formatAgo(file.mtime, now(), { ago: true })}
+            </span>
           </Button>
         )}
       </For>
