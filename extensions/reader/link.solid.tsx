@@ -89,7 +89,7 @@ export const PathCode: InlineCodeRenderer = (props) => (
     {(target) => (
       <Button
         aria-label={`Read ${where(target())}`}
-        class="inline h-auto font-normal whitespace-normal [&_code]:underline [&_code]:decoration-brand/30 [&_code]:underline-offset-2 hover:[&_code]:decoration-brand"
+        class="text-link inline h-auto align-baseline font-normal whitespace-normal"
         data-reader-open={target().path}
         onClick={() => openReader(target())}
         size={null}
@@ -122,6 +122,7 @@ export const PathLink: LinkRenderer = (props) => {
     >
       {(found) => (
         <a
+          class="text-link"
           data-reader-open={found().path}
           href={`?read=${encodeURIComponent(found().path)}${found().line ? `&line=${found().line}` : ''}`}
           onClick={(event) => {
