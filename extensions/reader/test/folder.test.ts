@@ -39,13 +39,25 @@ it('lists root siblings and subfolders without hidden, skipped or symlink entrie
 it('lists files newest first, by modification time, then by name', async () => {
   const root = await mkdtemp(join(tmpdir(), 'reader-folder-'))
   try {
-    const times = { 'a-old.md': 1_000, 'z-new.md': 3_000, 'm-mid.md': 2_000, 'b-mid.md': 2_000 }
+    const times = {
+      'epoch.md': 0,
+      'a-old.md': 1_000,
+      'z-new.md': 3_000,
+      'm-mid.md': 2_000,
+      'b-mid.md': 2_000,
+    }
     for (const [name, seconds] of Object.entries(times)) {
       await writeFile(join(root, name), `# ${name}`)
       await utimes(join(root, name), seconds, seconds)
     }
     const { files } = await readFolder({ path: 'a-old.md' }, [root])
-    expect(files.map((file) => file.name)).toEqual(['z-new.md', 'b-mid.md', 'm-mid.md', 'a-old.md'])
+    expect(files.map((file) => file.name)).toEqual([
+      'z-new.md',
+      'b-mid.md',
+      'm-mid.md',
+      'a-old.md',
+      'epoch.md',
+    ])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

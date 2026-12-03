@@ -66,16 +66,17 @@ export async function readFolder(
         readHead(path),
         stat(path).catch(ignoring(isMissing)),
       ])
-      const dated = { ...file, mtime: stats?.mtimeMs ?? 0 }
-      return head === undefined ? dated : { ...dated, ...summaryOf(head) }
+      if (!stats) return []
+      const dated = { ...file, mtime: stats.mtimeMs }
+      return [head === undefined ? dated : { ...dated, ...summaryOf(head) }]
     }),
-  )
+  ).then((all) => all.flat())
   const newest = (a: { name: string; mtime: number }, b: { name: string; mtime: number }) =>
     b.mtime - a.mtime || byName(a, b)
   return {
     root,
     folder: relative(root, absolute),
-    files: described.filter((file) => file.mtime > 0).toSorted(newest),
+    files: described.toSorted(newest),
     folders: folders.toSorted(byName),
     truncated: entries.length > 500,
   }
