@@ -5,7 +5,7 @@ import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { Fold, renderEntry, api, cn, openPanel, showSurface, switchConversation } from '@/sdk/solid'
 import { FiredEntry, FinishedEntry } from '../entries/refs.ts'
-import { FailedEntry, EscalatedEntry, WritingEntry } from './entries.shared.ts'
+import { EndedEntry, FailedEntry, EscalatedEntry, WritingEntry } from './entries.shared.ts'
 import { looks } from './looks.web.ts'
 import type { Look } from './looks.web.ts'
 import { openAutomation } from './navigation.web.ts'
@@ -20,6 +20,7 @@ const kinds = {
   failed: { look: 'investigating', word: 'failed', border: 'border-l-warning/70' },
   escalated: { look: 'failed', word: 'escalated', border: 'border-l-error/70' },
   writing: { look: 'writing', word: 'assigned', border: 'border-l-brand/60' },
+  ended: { look: 'done', word: 'ended without firing', border: 'border-l-muted-foreground/40' },
 } satisfies Record<string, { look: Look; word: string; border: string }>
 
 type Kind = keyof typeof kinds
@@ -113,3 +114,4 @@ export const Finished = renderEntry(FinishedEntry, card('finished'))
 export const Failed = renderEntry(FailedEntry, card('failed'))
 export const Escalated = renderEntry(EscalatedEntry, card('escalated'))
 export const Writing = renderEntry(WritingEntry, card('writing'))
+export const Ended = renderEntry(EndedEntry, card('ended'))

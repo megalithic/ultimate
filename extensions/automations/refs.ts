@@ -74,7 +74,7 @@ export const Started = defineEvent<{ id: string; pid: number }>('automations.sta
 export const Exited = defineEvent<{ id: string; code: number | null; signal?: string }>(
   'automations.exited',
 )
-/** Recurring script printed DONE and exited 0. */
+/** A script printed DONE and exited 0 without firing its last time (a one-shot) or after its fires (recurring). */
 export const Done = defineEvent<{ id: string; text?: string }>('automations.done')
 /** Watcher could not recover its script, or a trigger exceeded its hourly fire cap. */
 export const Escalated = defineEvent<{ id: string; reason: string }>('automations.escalated')
