@@ -51,10 +51,14 @@ import {
   parseMention,
   parseMessageMention,
   parseRemoteMessageMention,
-  splitMentions,
+  splitLinks,
 } from '../ai/mentions.ts'
 
-type Rendered = { extension: string; version: number; component: Component<never> }
+type Rendered = {
+  extension: string
+  version: number
+  component: Component<never>
+}
 
 function Contributed<P extends { core: JSX.Element }>(props: {
   renderers: Rendered[]
@@ -287,7 +291,11 @@ function CodeBlock(props: { code: string; language: string; incomplete: boolean;
   return (
     <Contributed<Parameters<CodeBlockRenderer>[0]>
       core={core}
-      props={{ code: props.code, language: props.language, incomplete: props.incomplete }}
+      props={{
+        code: props.code,
+        language: props.language,
+        incomplete: props.incomplete,
+      }}
       renderers={renderers()}
     />
   )
@@ -460,7 +468,10 @@ function fencedCode(node: Element) {
   const language = (Array.isArray(classes) ? classes : [])
     .map(String)
     .find((name) => name.startsWith('language-'))
-  return { code: textOf(inner), language: language?.slice('language-'.length) ?? '' }
+  return {
+    code: textOf(inner),
+    language: language?.slice('language-'.length) ?? '',
+  }
 }
 
 function ElementNode(props: { node: Element; context: Context }): JSX.Element {
@@ -523,7 +534,10 @@ function Block(props: {
   without?: readonly string[]
 }) {
   const source = createMemo(() => (props.streaming ? closeUnfinished(props.source) : props.source))
-  const tree = createProjection<{ nodes: ElementContent[]; openFences: number[] }>(
+  const tree = createProjection<{
+    nodes: ElementContent[]
+    openFences: number[]
+  }>(
     (draft) => {
       const parsed = parse(source())
       draft.nodes = parsed.nodes
@@ -578,14 +592,14 @@ export function Markdown(props: {
   )
 }
 
-type Mention = Exclude<ReturnType<typeof splitMentions>[number], string>
+type Link = Exclude<ReturnType<typeof splitLinks>[number], string>
 
-function Part(props: { part: string | Mention }) {
-  const mention = () => (typeof props.part === 'string' ? undefined : props.part)
+function Part(props: { part: string | Link }) {
+  const link = () => (typeof props.part === 'string' ? undefined : props.part)
   return (
-    <Show when={mention()} fallback={<>{props.part as string}</>}>
+    <Show when={link()} fallback={<>{props.part as string}</>}>
       {(link) => (
-        <Anchor attributes={{}} href={link().href}>
+        <Anchor attributes={{}} href={link().href} text={link().text}>
           {link().text}
         </Anchor>
       )}
@@ -593,9 +607,10 @@ function Part(props: { part: string | Mention }) {
   )
 }
 
+/** Plain text, not Markdown, with its http(s) URLs and mentions as links. */
 export function MentionText(props: { text: string }) {
   return (
-    <For each={splitMentions(props.text)} keyed={false}>
+    <For each={splitLinks(props.text)} keyed={false}>
       {(part) => <Part part={part()} />}
     </For>
   )

@@ -8,7 +8,17 @@ const globalMessageIdMention = new RegExp(
   `(?<![\\w/#&-])(?:[Mm]essage|[Cc]ard) (\\d+)(?:@(${projectName})(?::(${name}))?)?(?![\\w/@]|[.:]\\w|${quantity})`,
   'g',
 )
-const anyMention = new RegExp(`${mentionPattern.source}|${globalMessageIdMention.source}`, 'g')
+const idEnd = `(?![\\w/@]|[.:]\\w|${quantity})`
+/** `cards 3421`, `messages 12`: the first id of a list that goes on in `listedId`. */
+const pluralMention = `(?<![\\w/#&-])(?:[Mm]essages|[Cc]ards) (\\d+)${idEnd}`
+/** The next id of a plural list, after an optional aside: `(try it), 3432` or ` and 3312`. */
+const listedId = new RegExp(
+  `^(\\s?\\((?:[^()\\n]|\\([^()\\n]*\\))*\\))?(,? (?:and|or) |, ?)(\\d+)${idEnd}`,
+)
+const anyMention = new RegExp(
+  `${mentionPattern.source}|${globalMessageIdMention.source}|${pluralMention}`,
+  'g',
+)
 
 export const mentionHref = (conversation: string, entry?: string) =>
   `#conversation-${conversation}${entry ? `-${entry}` : ''}`
@@ -44,11 +54,30 @@ type Mention = { text: string; href: string } & (
   | { message: string; project?: string; machine?: string }
 )
 
-export function splitMentions(text: string) {
+const messageMention = (text: string, message: string): Mention => ({
+  message,
+  text,
+  href: messageHref(message),
+})
+
+export function splitMentions(text: string): (string | Mention)[] {
   const parts: (string | Mention)[] = []
   let last = 0
-  for (const match of text.matchAll(anyMention)) {
+  const pattern = new RegExp(anyMention.source, 'g')
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     if (match.index > last) parts.push(text.slice(last, match.index))
+    if (match[6] !== undefined) {
+      parts.push(messageMention(match[0], match[6]))
+      let at = match.index + match[0].length
+      for (let next = listedId.exec(text.slice(at)); next; next = listedId.exec(text.slice(at))) {
+        const [whole, aside, joiner, id] = next
+        if (aside) parts.push(...splitMentions(aside))
+        parts.push(joiner, messageMention(id, id))
+        at += whole.length
+      }
+      last = pattern.lastIndex = at
+      continue
+    }
     parts.push(
       match[3] === undefined
         ? {
@@ -68,6 +97,41 @@ export function splitMentions(text: string) {
     last = match.index + match[0].length
   }
   if (last < text.length) parts.push(text.slice(last))
+  return parts
+}
+
+const bareUrl = /(?<![\w/:@.-])https?:\/\/[^\s<>"'`]+/g
+const trailing = /[.,;:!?*_~'"]+$/
+
+/** `raw` as an http(s) URL without the punctuation and unmatched `)` that end the sentence around it. */
+function trimmedUrl(raw: string) {
+  let url = raw.replace(trailing, '')
+  while (url.endsWith(')') && url.split('(').length < url.split(')').length)
+    url = url.slice(0, -1).replace(trailing, '')
+  return isWebUrl(url) ? url : undefined
+}
+
+/** True only for an absolute http or https URL, so no text ever becomes a script or other-scheme link. */
+export function isWebUrl(text: string) {
+  if (/\s/.test(text) || !URL.canParse(text)) return false
+  const { protocol } = new URL(text)
+  return protocol === 'http:' || protocol === 'https:'
+}
+
+/** Plain text split into its http(s) URLs, mentions and the text between, for prose that is not Markdown. */
+export function splitLinks(text: string): (string | { text: string; href: string })[] {
+  const parts: (string | { text: string; href: string })[] = []
+  let last = 0
+  for (const match of text.matchAll(bareUrl)) {
+    const url = trimmedUrl(match[0])
+    if (!url || match.index < last) continue
+    parts.push(...splitMentions(text.slice(last, match.index)), {
+      text: url,
+      href: url,
+    })
+    last = match.index + url.length
+  }
+  parts.push(...splitMentions(text.slice(last)))
   return parts
 }
 
@@ -120,14 +184,20 @@ export function remarkMentions() {
     const preservesExistingLink = () => node.type === 'link' || node.type === 'linkReference'
     if (!node.children || preservesExistingLink()) return
     node.children = foldGfmEmailAutolinksIntoMentions(node.children).flatMap((child) => {
-      if (child.type !== 'text' || !child.value || !/#|message |card /i.test(child.value)) {
+      const code = child.type === 'inlineCode' ? child.value?.trim() : undefined
+      if (code && isWebUrl(code)) return [{ type: 'link', url: code, children: [child] }]
+      if (child.type !== 'text' || !child.value || !/#|messages? |cards? /i.test(child.value)) {
         visit(child)
         return [child]
       }
       return splitMentions(child.value).map((part) =>
         typeof part === 'string'
           ? { type: 'text', value: part }
-          : { type: 'link', url: part.href, children: [{ type: 'text', value: part.text }] },
+          : {
+              type: 'link',
+              url: part.href,
+              children: [{ type: 'text', value: part.text }],
+            },
       )
     })
   }
