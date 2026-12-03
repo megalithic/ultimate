@@ -137,6 +137,23 @@ it('keeps the text of an inline HTML link as that link', () => {
   ])
 })
 
+it('leaves a URL in inline code inside an inline HTML link alone, and links a tab-separated card in Markdown', () => {
+  const html = (value: string): Node => ({ type: 'html', value })
+  const code = { type: 'inlineCode', value: 'https://example.org/inner' }
+  const paragraph: Node = {
+    type: 'paragraph',
+    children: [html('<a href="https://example.org">'), code, html('</a>'), text(' see card\t9')],
+  }
+  remarkMentions()({ type: 'root', children: [paragraph] })
+  expect(paragraph.children).toEqual([
+    html('<a href="https://example.org">'),
+    code,
+    html('</a>'),
+    text(' see '),
+    { type: 'link', url: '#message-9', children: [text('card\t9')] },
+  ])
+})
+
 it('renders a known mention as its chip and an unknown one as its text', () => {
   const known = renderSolid(() => (
     <MentionLink core="core" href={mentionHref('157029', '158003')}>

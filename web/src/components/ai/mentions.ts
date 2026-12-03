@@ -250,22 +250,25 @@ export function remarkMentions() {
   const visit = (node: Node) => {
     const preservesExistingLink = () => node.type === 'link' || node.type === 'linkReference'
     if (!node.children || preservesExistingLink()) return
-    const children = foldGfmEmailAutolinksIntoMentions(node.children).map((child) => {
-      const code = child.type === 'inlineCode' ? child.value?.trim() : undefined
-      return code && isWebUrl(code) ? { type: 'link', url: code, children: [child] } : child
-    })
+    const folded = foldGfmEmailAutolinksIntoMentions(node.children)
     let open = false
-    const insideHtmlLink = children.map((child) => {
+    const insideHtmlLink = folded.map((child) => {
       if (child.type === 'html' && child.value) {
         if (/^<a[\s>]/i.test(child.value)) open = true
         if (/^<\/a\s*>/i.test(child.value)) open = false
       }
       return open
     })
+    const children = folded.map((child, index) => {
+      const code = child.type === 'inlineCode' ? child.value?.trim() : undefined
+      return code && isWebUrl(code) && !insideHtmlLink[index]
+        ? { type: 'link', url: code, children: [child] }
+        : child
+    })
     const segments = children.map((child, index) =>
       !insideHtmlLink[index] && child.type === 'text' && child.value ? child.value : undefined,
     )
-    const pieces = segments.some((text) => text && /#|messages? |cards? /i.test(text))
+    const pieces = segments.some((text) => text && /#|messages?[ \t]|cards?[ \t]/i.test(text))
       ? splitMentionsAcross(segments)
       : undefined
     node.children = children.flatMap((child, index) => {
