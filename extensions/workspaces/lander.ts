@@ -4,26 +4,29 @@ import type {
   ConversationDocToken,
   Tx,
 } from '@earendil-works/pi-durable'
-import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync } from 'node:fs'
-import { mkdir, readdir, realpath, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { createHash } from 'node:crypto'
+import { mkdir, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { stripVTControlCharacters } from 'node:util'
 import { copyJson } from '@earendil-works/chord/json'
 import type { Context } from '@earendil-works/chord/context'
 import { withAbortSignal } from '@earendil-works/chord/context'
 import { defineTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { debounce, deadline } from '../../lib/timers.shared.ts'
 import { git } from '../../lib/git.ts'
-import { overshadowed, retriedLater } from '../../lib/errors.shared.ts'
+import { overshadowed } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
-import { formatDuration } from '../../lib/format.shared.ts'
-import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { landingWeight } from '../../lib/token-weight.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { CheckRan, SubmissionFailed, SubmissionLanded } from './api.ts'
 import { setup } from './setup.ts'
+import {
+  checkPids,
+  checkTemp,
+  defaultCheckLimitsSeconds,
+  limitsFor,
+  parseCheck,
+  runLanderCheck,
+} from './checks.ts'
+import type { Check, CheckLimits } from './checks.ts'
 import { addCheckout, treePath } from './tree.ts'
 import type { Landed, LanderEntry, LanderOutcome, QueueEntry, WorkspaceIndex } from './types.ts'
 import { LanderLog } from './entries.shared.ts'
@@ -121,134 +124,11 @@ type Host = Pick<
   | 'emit'
   | 'extensions'
 >
-type Seconds = number
-type Check = { command: string; timeout?: Seconds }
-type ConcurrentCheckGroup = Check[]
 type Settings = {
-  checks: (Check | ConcurrentCheckGroup)[]
+  checks: (Check | Check[])[]
   push?: string
 }
 const maxTargetMoveAttempts = 3
-type CheckLimits = { stall: Seconds; total: Seconds }
-const defaultCheckLimitsSeconds: CheckLimits = { stall: 2 * 60, total: 10 * 60 }
-export const limitsFor = (check: Check, limits: CheckLimits): CheckLimits =>
-  check.timeout === undefined
-    ? limits
-    : { stall: Math.min(limits.stall, check.timeout), total: check.timeout }
-const vitestFailureLine = /^\s*(FAIL|×|✗)\s/
-
-export const checkPids = (home: string) => join(home, 'lander-checks')
-export const sweepChecks = async (home: string) => {
-  const isResumedProcessCheck = (name: string) => name.startsWith(`${process.pid}-`)
-  await sweepPidFiles(checkPids(home), isResumedProcessCheck)
-  const names = await readdir(checkTemp(home)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return []
-    throw error
-  })
-  for (const name of names)
-    if (!name.startsWith(`${process.pid}-`))
-      await rm(join(checkTemp(home), name), { recursive: true, force: true })
-}
-export const checkTemp = (home: string) => join(tmpdir(), `ultimate-lander-${landerHash(home)}`)
-
-export async function runLanderCheck(
-  path: string,
-  command: string,
-  context: Context,
-  pids: string,
-  temp: string,
-  limits: CheckLimits = defaultCheckLimitsSeconds,
-  base?: string,
-): Promise<CheckRun> {
-  const tmp = createTempBeforeWatchdog(temp)
-  let output = ''
-  let partial = ''
-  const failed = new Set<string>()
-  let stopped: string | undefined
-  const watchdog = new AbortController()
-  const signal = AbortSignal.any([
-    watchdog.signal,
-    ...(context.abortSignal ? [context.abortSignal] : []),
-  ])
-  const stop = (reason: string) => {
-    if (signal.aborted) return
-    stopped = reason
-    watchdog.abort()
-  }
-  const stalled = () =>
-    stop(`Stalled: no output for ${formatDuration(limits.stall * 1000)}, stopped`)
-  const stallDeadline = debounce(limits.stall * 1000, stalled)
-  stallDeadline()
-  const cancelTotal = deadline(limits.total * 1000, () =>
-    stop(`Timed out after ${formatDuration(limits.total * 1000)}`),
-  )
-  const report = (reason: string, heading: string) => {
-    const tests = [...failed].slice(-20)
-    const failedFiles = [...failed]
-      .filter((test) => test.startsWith('FAIL'))
-      .map((test) => test.slice('FAIL'.length).replace(/\s+/g, ' ').trim())
-    return {
-      failure: [reason, ...(tests.length ? [heading, ...tests] : []), output].join('\n').trim(),
-      cause: [reason, ...failedFiles.slice(0, 5)].join(': '),
-    }
-  }
-  const onOutput = (text: string) => {
-    output = (output + text).slice(-3000)
-    const split = (partial + text).split('\n')
-    partial = split.pop()!.slice(-1000)
-    for (const line of split) {
-      const plain = stripVTControlCharacters(line).trim()
-      if (vitestFailureLine.test(plain)) failed.add(plain.slice(0, 300))
-    }
-    stallDeadline()
-  }
-  try {
-    let exit: Awaited<ReturnType<typeof runGroup>>
-    try {
-      exit = await runGroup('/bin/bash', ['-c', command], {
-        cwd: path,
-        env: { ...process.env, TMPDIR: tmp, ...(base && { ULTIMATE_LANDER_BASE: base }) },
-        pidFile: join(pids, `${process.pid}-${randomUUID()}.pid`),
-        signal,
-        grace: 2000,
-        onOutput,
-      })
-    } catch (error) {
-      context.abortSignal?.throwIfAborted()
-      return { failure: `${output}\n${String(error)}`.trim(), cause: String(error) }
-    }
-    context.abortSignal?.throwIfAborted()
-    if (stopped) return { ...report(stopped, 'Failed tests so far:'), timedOut: true }
-    if (exit.outOfMemory) return report(`Out of memory: exit ${exit.code}`, 'Failed tests so far:')
-    if (exit.code !== 0) return report(`exit ${exit.code}`, 'Failed tests:')
-    const last = lines(stripVTControlCharacters(output)).findLast((line) => line.trim())
-    return { summary: last?.trim().slice(0, 200) }
-  } finally {
-    stallDeadline.cancel()
-    cancelTotal()
-    await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(
-      retriedLater,
-    )
-  }
-}
-
-type CheckRun =
-  | { failure?: undefined; summary?: string; timedOut?: undefined }
-  | { failure: string; cause: string; summary?: undefined; timedOut?: boolean }
-
-function createTempBeforeWatchdog(temp: string) {
-  mkdirSync(temp, { recursive: true })
-  return mkdtempSync(join(temp, `${process.pid}-`))
-}
-
-const parseCheck = (value: unknown): Check | undefined => {
-  if (typeof value === 'string') return { command: value }
-  if (!value || typeof value !== 'object') return undefined
-  const { command, timeout } = value as { command?: unknown; timeout?: unknown }
-  if (typeof command !== 'string') return undefined
-  if (timeout === undefined) return { command }
-  return typeof timeout === 'number' && timeout > 0 ? { command, timeout } : undefined
-}
 export const landerSettings = async (host: Pick<Host, 'projectSettings'>): Promise<Settings> => {
   const lander = (await host.projectSettings()).lander as
     | { checks?: unknown; push?: unknown }
@@ -367,6 +247,7 @@ export function createLander(
   host: Host,
   Workspaces: ConversationDocToken<WorkspaceIndex>,
   serializeSourceWrites: SerializeSourceWrites,
+  serializeSetup: <T>(operation: () => Promise<T>) => Promise<T>,
   after: {
     starter: (id: ConversationId, context: Context) => Promise<ConversationId | undefined>
     working: (tx: Tx, id: ConversationId) => Promise<boolean>
@@ -694,7 +575,9 @@ export function createLander(
             }
             const { base } = mergedBeforeChecks
             await step('setting up')
-            await setup(source, path, await host.projectSettings(), signal)
+            await serializeSetup(async () =>
+              setup(host.home, source, path, await host.projectSettings(), checkContext),
+            )
             const flaky: string[] = []
             for (const [position, group] of settings.checks.entries()) {
               const members = Array.isArray(group) ? group : [group]

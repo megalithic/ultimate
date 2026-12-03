@@ -34,7 +34,8 @@ import {
 } from './refs.ts'
 import type { GithubRepo } from './refs.ts'
 import { githubRepo, readGithubRepo } from '../../lib/project-identity.ts'
-import { landsThroughPullRequests, prOnlyLanding, sweepChecks } from './lander.ts'
+import { sweepChecks } from './checks.ts'
+import { landsThroughPullRequests, prOnlyLanding } from './lander.ts'
 import { landingPending, pendingLandingCards, Workspaces, workspaces } from './workspaces.ts'
 import { rebuiltOnOpen } from '../../lib/errors.shared.ts'
 export const order = -200

@@ -5,7 +5,8 @@ import { withAbortSignal } from '@earendil-works/chord/context'
 import { afterEach, expect, it, vi } from 'vitest'
 import { context } from '../../../server/harness.ts'
 import { runGroup } from '../../../lib/process-group.ts'
-import { landerSettings, limitsFor, runLanderCheck as run } from '../lander.ts'
+import { landerSettings } from '../lander.ts'
+import { limitsFor, runLanderCheck as run } from '../checks.ts'
 
 vi.mock('../../../lib/process-group.ts', () => ({ runGroup: vi.fn<typeof runGroup>() }))
 const runLanderCheck = (
@@ -158,7 +159,9 @@ it('names a check the kernel killed for memory as out of memory', async () => {
     return { code: 137, outOfMemory: true }
   })
   const failure = (await runLanderCheck('.', 'pnpm test', context)).failure!
-  expect(failure).toMatch(/^Out of memory: exit 137\nFailed tests so far:\n× test\/a.test.ts/)
+  expect(failure).toMatch(
+    /^Out of memory: exit 137 \(SIGKILL\)\nFailed tests so far:\n× test\/a.test.ts/,
+  )
 })
 
 it('keeps successful summaries and clears both timers', async () => {

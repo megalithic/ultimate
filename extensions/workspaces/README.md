@@ -38,13 +38,19 @@ made in the project's settings; all three keys are optional:
 - `remove`: replaces `git worktree remove`, run only on a checkout without modified or untracked files; it must leave
   `{path}` unregistered.
 
-`add` and `remove` get five minutes each. Preparation then runs each `isolates.worktree.setup` command (two minutes
-each) with `ULTIMATE_SOURCE` set to the source checkout; setup must be safe to repeat. What a project's setup should do (dependencies, `.env`, a copy-on-write
-database, a dev port per worktree) is the "Worktree setup" step of the `integrate-ultimate` skill.
+`add` and `remove` get five minutes each. Preparation then runs `isolates.worktree.setup` entries in order. An entry
+is a command string or `{ "command": "pnpm build", "timeout": 900 }`, with `timeout` in seconds. Each command defaults
+to 2 minutes without output and 10 minutes total; an explicit timeout replaces the total limit and also caps the
+silence limit. Setup runs with stdin closed and `ULTIMATE_SOURCE` set to the source checkout; it must be safe to
+repeat. One setup runs at a time per project host, including the lander's setup. What a project's setup should do
+(dependencies, `.env`, a copy-on-write database, a dev port per worktree) is the "Worktree setup" step of the
+`integrate-ultimate` skill.
 
 The first model request waits for preparation, and every tool call needs a ready, registered checkout; otherwise the
-tool except `message` and `ask` is blocked with the reason, so the model can still explain and ask. Failed setup keeps its output tail; the next tool
-call retries checkout and setup, so fixing the cause takes effect in the same conversation.
+tool except `message` and `ask` is blocked with the reason, so the model can still explain and ask. Failed setup keeps
+its output tail and names the limit or exit signal. Tool calls retry checkout and setup at most twice per input;
+after three failed attempts, setup waits for the next input. Fixing the cause then takes effect in the same
+conversation.
 
 ### Recreation and release
 

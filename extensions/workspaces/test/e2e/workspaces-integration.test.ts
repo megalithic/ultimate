@@ -1,4 +1,5 @@
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
+import { withAbortSignal } from '@earendil-works/chord/context'
 import { cp, mkdir, readdir, readFile, writeFile, access, realpath, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { obj } from '@earendil-works/pi-schema'
@@ -91,7 +92,7 @@ async function repository() {
   return { directory, projectRoot, home: join(directory, 'state') }
 }
 async function fixture(
-  commands: string[] = [],
+  commands: (string | { command: string; timeout: number })[] = [],
   existing?: Awaited<ReturnType<typeof repository>>,
   messagesEnabled = false,
 ) {
@@ -507,12 +508,13 @@ it.concurrent('renders workspace preparation before project context in the first
 it.concurrent('setup closes stdin so commands waiting for EOF finish', async () => {
   const paths = await repository()
   await setup(
+    paths.home,
     paths.projectRoot,
     paths.projectRoot,
     {
       isolates: { worktree: { setup: ['cat >/dev/null; echo eof > eof.txt'] } },
     },
-    AbortSignal.timeout(2000),
+    withAbortSignal(AbortSignal.timeout(2000), context),
   )
   expect(await readFile(join(paths.projectRoot, 'eof.txt'), 'utf8')).toBe('eof\n')
 })
@@ -550,6 +552,63 @@ it.concurrent('retries a failed setup on the next tool call, so a fixed environm
   expect(f.writes).toBe(1)
   expect(await readFile(join(workspace.path, 'change.txt'), 'utf8')).toBe('change')
   await expect(access(join(f.projectRoot, 'change.txt'))).rejects.toThrow('ENOENT')
+})
+it.concurrent('names the configured setup timeout and stops a slow command', async () => {
+  const f = await fixture([{ command: 'echo started; sleep 30', timeout: 1 }])
+  const began = performance.now()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  expect(workspace.state).toBe('failed')
+  expect(workspace.error).toContain('Timed out after 1.0s')
+  expect(workspace.error).toContain('started')
+  expect(performance.now() - began).toBeLessThan(8000)
+})
+it.concurrent('caps failed setup retries across tool rounds in one input and resets on the next input', async () => {
+  const f = await fixture(['echo attempt >> "$ULTIMATE_SOURCE/attempts"; echo BROKEN; exit 1'])
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const attempts = async () =>
+    (await readFile(join(f.projectRoot, 'attempts'), 'utf8')).trim().split('\n')
+  expect(await attempts()).toHaveLength(1)
+  f.prepared.faux!.setResponses([
+    ...Array.from({ length: 3 }, () =>
+      fauxAssistantMessage(fauxToolCall('write_commit', {}), { stopReason: 'toolUse' }),
+    ),
+    fauxAssistantMessage('stopped'),
+  ])
+  const result = await f.call(id, 'write_commit')
+  expect(JSON.stringify(result)).toContain(
+    'Workspace setup failed 3 times; it retries on your next input:',
+  )
+  expect(JSON.stringify(result)).toContain('BROKEN')
+  expect(await attempts()).toHaveLength(3)
+  expect(f.writes).toBe(0)
+  f.prepared.faux!.setResponses([
+    fauxAssistantMessage(fauxToolCall('write_commit', {}), { stopReason: 'toolUse' }),
+    fauxAssistantMessage('stopped again'),
+  ])
+  await f.call(id, 'write_commit')
+  expect(await attempts()).toHaveLength(4)
+})
+it.concurrent('retries failed setup through an unregistered folder containing only ignored files', async () => {
+  const paths = await repository()
+  await writeFile(join(paths.projectRoot, '.gitignore'), 'cache/\n')
+  await git(paths.projectRoot, 'add', '.gitignore')
+  await git(paths.projectRoot, 'commit', '-m', 'ignore setup cache')
+  const f = await fixture(['test -f "$ULTIMATE_SOURCE/fixed" || exit 1'], paths)
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  expect(workspace.state).toBe('failed')
+  await mkdir(join(workspace.path, 'cache'), { recursive: true })
+  await writeFile(join(workspace.path, 'cache/leftover'), 'ignored')
+  await writeFile(join(f.projectRoot, 'fixed'), '')
+  const result = await f.call(id, 'write_commit')
+  expect(result?.role === 'toolResult' && result.isError).toBe(false)
+  expect((await f.service.get(id, context))!.state).toBe('ready')
+  await expect(access(join(workspace.path, 'cache'))).rejects.toThrow('ENOENT')
+  expect(f.writes).toBe(1)
 })
 it.concurrent('runs shared-only until a fresh repository has its first commit, then stands its lander without a reopen', async () => {
   const directory = await temp('ultimate-workspaces-fresh-')
@@ -844,17 +903,23 @@ async function rootNotes(f: Awaited<ReturnType<typeof fixture>>) {
 it.concurrent('emits one landed event and notes the root once, across a replayed report and a reopen', async () => {
   const f = await lander({})
   f.prepared.registry.install(lineage(f.host))
-  const task = createLander(f.host, Workspaces, (_source, operation) => operation(), {
-    starter: async () => undefined,
-    working: async () => false,
-    conclude: async () => {},
-    reserveLanding: async () => {},
-    retireLanding: async () => {},
-    submitLanding: async (tx, to, input) => {
-      await to.admit(tx, input)
+  const task = createLander(
+    f.host,
+    Workspaces,
+    (_source, operation) => operation(),
+    (operation) => operation(),
+    {
+      starter: async () => undefined,
+      working: async () => false,
+      conclude: async () => {},
+      reserveLanding: async () => {},
+      retireLanding: async () => {},
+      submitLanding: async (tx, to, input) => {
+        await to.admit(tx, input)
+      },
+      release: async () => [],
     },
-    release: async () => [],
-  })
+  )
   const report = task.definition.phases.report
   let replays = 0
   f.prepared.registry.install(
