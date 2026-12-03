@@ -1,7 +1,7 @@
 import { MousePointer2 } from '@lucide/solid'
 import { elementOf } from '@ui-sdk/core/observe'
 import { onSettled, Show } from 'solid-js'
-import { api, errorMessage, pageAgent, ROOT, useAction } from '@/sdk/solid'
+import { api, errorMessage, pageAgent, ROOT, useAction, writingAs } from '@/sdk/solid'
 import { pace } from '../../lib/timers.shared.ts'
 import type { FromFrame, ToFrame } from './protocol.web.ts'
 import { isShowMe } from './protocol.web.ts'
@@ -180,7 +180,7 @@ export function createRunner(parent: Window, origins: readonly string[], cursor:
       )
       await glide(composer, signal)
       signal.throwIfAborted()
-      await api.submit(act.send)
+      await writingAs('agent', () => api.submit(act.send))
     } else if (act) {
       const target = await clearTheWay(act, signal, clearing)
       if ('blocked' in target) return target.blocked

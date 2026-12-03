@@ -20,24 +20,27 @@ function answeredQuestions(
   conversation: ConversationId,
   before: number,
 ) {
-  const replies = new Map(
-    messages.flatMap(({ id, from, to, re, text }) =>
-      from === 'user' && to === conversation && re !== undefined && id < before
-        ? [[re, text] as const]
-        : [],
-    ),
-  )
+  const replies = new Map<number, string[]>()
+  for (const { id, from, to, re, text } of messages)
+    if (from === 'user' && to === conversation && re !== undefined && id < before)
+      replies.set(re, [...(replies.get(re) ?? []), text])
   return messages.flatMap((message) => {
+    const dismissedByPerson = message.state === 'dismissed' && message.closed === undefined
     if (
       message.from !== conversation ||
       message.to !== 'user' ||
       !message.reply ||
-      message.state !== 'answered'
+      dismissedByPerson
     )
       return []
-    const answer = replies.get(message.id)
-    if (answer === undefined) return []
-    return [{ questions: message.questions?.map(({ text }) => text) ?? [message.text], answer }]
+    const answers = replies.get(message.id)
+    if (answers === undefined) return []
+    return [
+      {
+        questions: message.questions?.map(({ text }) => text) ?? [message.text],
+        answer: answers.join('\n\n'),
+      },
+    ]
   })
 }
 

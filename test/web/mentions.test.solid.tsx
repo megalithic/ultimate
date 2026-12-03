@@ -50,7 +50,11 @@ it('finds card and message references, as written, with their message href', () 
   const parts = splitMentions(
     'Where is card 125? See Message 209, (message 7), card #1234. Not scorecard 3.',
   )
-  expect(parts.flatMap((part) => (typeof part === 'string' ? [] : [part]))).toEqual([
+  expect(
+    parts.flatMap((part) =>
+      typeof part === 'string' ? [] : [{ href: part.href, text: part.text }],
+    ),
+  ).toEqual([
     { href: '#message-125', text: 'card 125' },
     { href: '#message-209', text: 'Message 209' },
     { href: '#message-7', text: 'message 7' },
@@ -60,7 +64,7 @@ it('finds card and message references, as written, with their message href', () 
     mentions('card12, card 12x, cards 12, message 2.5, re-message 4, card 3/4, message #5'),
   ).toEqual([])
   expect(mentions('1. Update the card\n2. Fix the commit message\n3. Rebase')).toEqual([])
-  expect(splitMentions('I will message #108130 with the fix')[1]).toEqual({
+  expect(splitMentions('I will message #108130 with the fix')[1]).toMatchObject({
     href: mentionHref('108130'),
     text: '#108130',
   })

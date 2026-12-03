@@ -246,9 +246,39 @@ it('gathers branch inputs from the person up to the ask, a skill command as type
         state: 'delivered',
         text: 'UNANSWERED_QUESTION',
       },
+      {
+        id: 4,
+        at: 8,
+        from: 'user',
+        to: branch,
+        re: 1,
+        reply: false,
+        state: 'delivered',
+        text: 'SECOND_PARTIAL_ANSWER',
+      },
+      {
+        id: 5,
+        at: 9,
+        from: branch,
+        to: 'user',
+        reply: true,
+        state: 'dismissed',
+        closed: { replacedBy: 3 },
+        text: 'Replaced card',
+      },
+      {
+        id: 6,
+        at: 10,
+        from: 'user',
+        to: branch,
+        re: 5,
+        reply: false,
+        state: 'delivered',
+        text: 'ANSWER_TO_REPLACED',
+      },
     )
   }, context)
-  const ask = await f.ask(branch, 3)
+  const ask = await f.ask(branch, 7)
   await f.h.commit(
     (tx) =>
       tx.appendEntry(branch, {
@@ -277,7 +307,7 @@ it('gathers branch inputs from the person up to the ask, a skill command as type
     await gather(
       f.host,
       branch,
-      { message: 3, entry: ask.id },
+      { message: 7, entry: ask.id },
       quotedIntent,
       previewUrl,
       rewrite,
@@ -290,8 +320,9 @@ it('gathers branch inputs from the person up to the ask, a skill command as type
     answeredQuestions: [
       {
         questions: ['How should this open?', 'Where?'],
-        answer,
+        answer: `${answer}\n\nSECOND_PARTIAL_ANSWER`,
       },
+      { questions: ['Replaced card'], answer: 'ANSWER_TO_REPLACED' },
     ],
   })
   expect(rewrite).toHaveBeenCalledExactlyOnceWith(quotedIntent)

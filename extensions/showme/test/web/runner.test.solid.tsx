@@ -20,10 +20,15 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   }
 })
 
-vi.mock('@/sdk/solid', async (original) => ({
-  ...(await original<typeof import('@/sdk/solid')>()),
-  useAction: () => ({ data: () => [] }),
-}))
+const submitted = vi.hoisted(() => [] as string[])
+vi.mock('@/sdk/solid', async (original) => {
+  const sdk = await original<typeof import('@/sdk/solid')>()
+  return {
+    ...sdk,
+    useAction: () => ({ data: () => [] }),
+    api: { submit: async () => void submitted.push(sdk.writerNow()) },
+  }
+})
 
 import { createRunner, ShowMeRunner } from '../../runner.solid.tsx'
 import type { FromFrame, ToFrame } from '../../protocol.web.ts'
@@ -281,4 +286,29 @@ it('keeps open a marked popup the previous step opened, and acts inside it', asy
   expect(searched).toHaveBeenCalledOnce()
   stop()
   frame.remove()
+})
+
+// ShowMe's recorder writes the `send` steps; the person only watches. Submitted as the person, the prompt was stored
+// and shown as theirs, and the next walkthrough gathered it as the person's input.
+it('submits a send step as the agent, never as the person watching', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  Object.defineProperty(Element.prototype, 'animate', {
+    configurable: true,
+    value: () => ({ finished: Promise.resolve() }),
+  })
+  const container = renderSolid(() => (
+    <>
+      <div data-ui="composer">
+        <textarea />
+      </div>
+      <div data-cursor />
+    </>
+  ))
+  const { send, answered, stop } = framedRunner(
+    container.querySelector<HTMLElement>('[data-cursor]')!,
+  )
+  send({ showme: 'step', replay, id: 0, step: { say: 'Ask it.', do: { send: 'Say hi' } } })
+  expect(await answered).toMatchObject({ showme: 'done', id: 0, ok: true })
+  expect(submitted).toEqual(['agent'])
+  stop()
 })
