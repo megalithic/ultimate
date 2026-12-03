@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { afterEach, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { killProcessTree } from '@earendil-works/pi-claude-code/src/claude-cli.ts'
-import { groupAlive, groupTarget } from '../lib/process-group.ts'
+import { descendantsOutsideGroup, groupAlive, groupTarget } from '../lib/process-group.ts'
 
 const platform = process.platform
 afterEach(() => {
@@ -40,6 +40,25 @@ it('never turns a pid that names no group into a group signal', () => {
   killProcessTree(child as never)
   expect(kill.mock.calls).toEqual([[-42, 'SIGKILL']])
   expect(child.kill).not.toHaveBeenCalled()
+})
+
+it('finds nested descendants outside the group without signalling the caller or its ancestors', () => {
+  const table = `
+    1 0 1
+    10 1 10
+    20 10 20
+    30 20 30
+    40 30 40
+    41 40 40
+    42 41 42
+    43 42 43
+    44 43 40
+    45 44 45
+    99 1 99
+  `
+  expect(descendantsOutsideGroup(table, 40, 30)).toEqual([42, 43, 45])
+  expect(() => descendantsOutsideGroup(table, 20, 30)).toThrow('ancestor')
+  expect(() => descendantsOutsideGroup(table, 30, 30)).toThrow('ancestor')
 })
 
 it('recognizes Darwin zombies beside unrelated unknown states without hiding a target permission failure', () => {

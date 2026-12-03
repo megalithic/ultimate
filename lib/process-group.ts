@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process'
 import type { ChildProcessByStdio, SpawnOptions } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { constants as osConstants } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -24,6 +24,7 @@ export type Group = {
   ended: Promise<boolean>
   closed: Promise<void>
   outOfMemory: () => boolean
+  killWork: () => void
 }
 
 export function groupTarget(pid: number) {
@@ -110,6 +111,86 @@ function send(pid: number, name: NodeJS.Signals) {
   }
 }
 
+export function descendantsOutsideGroup(table: string, group: number, caller: number) {
+  groupTarget(group)
+  const rows = table
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [pid, ppid, pgid] = line.trim().split(/\s+/).map(Number)
+      return { pid, ppid, pgid }
+    })
+  const parents = new Map(rows.map(({ pid, ppid }) => [pid, ppid]))
+  const protectedPids = new Set([0, 1])
+  for (
+    let pid: number | undefined = caller;
+    pid !== undefined && !protectedPids.has(pid);
+    pid = parents.get(pid)
+  )
+    protectedPids.add(pid)
+  if (rows.some(({ pid, pgid }) => pgid === group && protectedPids.has(pid)))
+    throw new Error(`Process group ${group} contains the caller or an ancestor`)
+  const children = new Map<number, number[]>()
+  for (const { pid, ppid } of rows) {
+    const siblings = children.get(ppid) ?? []
+    siblings.push(pid)
+    children.set(ppid, siblings)
+  }
+  const descendants = new Set([
+    group,
+    ...rows.filter(({ pgid }) => pgid === group).map(({ pid }) => pid),
+  ])
+  for (const pid of descendants) for (const child of children.get(pid) ?? []) descendants.add(child)
+  return rows
+    .filter(
+      ({ pid, pgid }) =>
+        Number.isSafeInteger(pid) &&
+        pid > 1 &&
+        pgid !== group &&
+        descendants.has(pid) &&
+        !protectedPids.has(pid),
+    )
+    .map(({ pid }) => pid)
+}
+
+function processTable() {
+  if (process.platform === 'darwin')
+    return execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8' })
+  const rows: string[] = []
+  for (const pid of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    let stat: string
+    try {
+      stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    } catch (error) {
+      if (isMissing(error)) continue
+      throw error
+    }
+    const [, ppid, pgid] = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+    rows.push(`${pid} ${ppid} ${pgid}`)
+  }
+  return rows.join('\n')
+}
+
+function escapedDescendants(group: number) {
+  const escaped = descendantsOutsideGroup(processTable(), group, process.pid)
+    .map((pid) => ({ pid, start: identify(pid) }))
+    .filter(({ start }) => start !== undefined)
+  return {
+    count: escaped.length,
+    send(name: NodeJS.Signals) {
+      for (const { pid, start } of escaped) {
+        if (identify(pid) !== start) continue
+        try {
+          process.kill(pid, name)
+        } catch (error) {
+          if (!isNoProcess(error)) throw error
+        }
+      }
+    },
+  }
+}
+
 function within<T>(promise: Promise<T>, ms: number) {
   const timer = new AbortController()
   return Promise.race([promise, pace(ms, timer.signal).catch(ignoring(isAborted))]).finally(() =>
@@ -124,11 +205,18 @@ async function pollGoneKeepingOwnershipFresh(pid: number, ms: number) {
   return !groupAlive(pid)
 }
 
-async function drainFreshlyVerifiedGroup(pid: number, graceMs: number) {
+async function drainFreshlyVerifiedGroup(pid: number, graceMs: number, killWork?: () => void) {
+  const escaped = escapedDescendants(pid)
   send(pid, 'SIGTERM')
-  if (await pollGoneKeepingOwnershipFresh(pid, graceMs)) return true
-  send(pid, 'SIGKILL')
-  return pollGoneKeepingOwnershipFresh(pid, 3000)
+  escaped.send('SIGTERM')
+  const [gone] = await Promise.all([
+    pollGoneKeepingOwnershipFresh(pid, graceMs),
+    escaped.count ? pace(graceMs) : Promise.resolve(),
+  ])
+  if (!gone) send(pid, 'SIGKILL')
+  escaped.send('SIGKILL')
+  killWork?.()
+  return gone || pollGoneKeepingOwnershipFresh(pid, 3000)
 }
 
 export function spawnGroup(
@@ -156,12 +244,12 @@ export function spawnGroup(
   })
   const survivorOrUnsignalableGroup = () => false
   const ended = groupAliveAtLeaderReaping
-    .then((remains) => !remains || drainFreshlyVerifiedGroup(child.pid!, grace))
+    .then((remains) => !remains || drainFreshlyVerifiedGroup(child.pid!, grace, work.kill))
     .catch(survivorOrUnsignalableGroup)
     .finally(work.leave)
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
-  const { outOfMemory } = work
-  if (child.pid === undefined) return { child, ended, closed, outOfMemory }
+  const { outOfMemory, kill: killWork } = work
+  if (child.pid === undefined) return { child, ended, closed, outOfMemory, killWork }
   try {
     if (pidFile) {
       writeFileSync(`${pidFile}.start`, `${identify(child.pid)}\n`)
@@ -172,7 +260,7 @@ export function spawnGroup(
     throw error
   }
   child.stdin.end('\n')
-  return { child, ended, closed, outOfMemory }
+  return { child, ended, closed, outOfMemory, killWork }
 }
 
 async function text(path: string) {
@@ -201,9 +289,16 @@ export async function stopGroup(
   const leaderNotReaped = () => leader!.child.exitCode === null && leader!.child.signalCode === null
   if (leader) {
     if (leaderNotReaped()) {
+      const escaped = escapedDescendants(pid)
       send(pid, 'SIGTERM')
-      if ((await within(leader.ended, grace)) === undefined && leaderNotReaped())
-        send(pid, 'SIGKILL')
+      escaped.send('SIGTERM')
+      const [ended] = await Promise.all([
+        within(leader.ended, grace),
+        escaped.count ? pace(grace) : Promise.resolve(),
+      ])
+      if (ended === undefined && leaderNotReaped()) send(pid, 'SIGKILL')
+      escaped.send('SIGKILL')
+      leader.killWork()
     }
     if (
       !(await within(leader.ended, grace + 3500)) &&

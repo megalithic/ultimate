@@ -103,6 +103,45 @@ it('stops a TERM-ignoring group with KILL, background children included, and rem
   }
 })
 
+it.each(['leader', 'pidFile'] as const)(
+  'stops escaped descendants and their children through the %s path',
+  async (ownership) => {
+    const directory = await temp('ultimate-process-group-')
+    const pidFile = join(directory, 'run.pid')
+    const escapedFile = join(directory, 'escaped')
+    const nestedFile = join(directory, 'nested')
+    const group = spawnGroup(
+      '/bin/sh',
+      [
+        '-c',
+        `perl -e 'setpgrp(0,0); exec @ARGV' /bin/sh -c 'trap "" TERM; sleep 60 & echo $! > "${nestedFile}"; echo $$ > "${escapedFile}"; wait' & wait`,
+      ],
+      { pidFile },
+    )
+    const descendants: number[] = []
+    try {
+      await until(async () => {
+        for (const file of [escapedFile, nestedFile]) {
+          const pid = Number(await readFile(file, 'utf8').catch(() => '0'))
+          if (pid && !descendants.includes(pid)) descendants.push(pid)
+        }
+        return descendants.length === 2
+      })
+      await stopGroup(group.child.pid!, {
+        ...(ownership === 'leader' ? { leader: group } : { pidFile }),
+        grace: 300,
+      })
+      await until(() => descendants.every((pid) => !running(pid)), 1500)
+      expect(descendants.map(running)).toEqual([false, false])
+    } finally {
+      for (const pid of descendants) if (running(pid)) process.kill(pid, 'SIGKILL')
+      if (groupAlive(group.child.pid)) process.kill(-group.child.pid!, 'SIGKILL')
+      await group.ended
+      await removeTemp(directory)
+    }
+  },
+)
+
 it('stops what a leader left in its group when it exits', async () => {
   const directory = await temp('ultimate-process-group-')
   try {
