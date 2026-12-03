@@ -1,4 +1,4 @@
-import { readFileSync, rmdirSync, watch } from 'node:fs'
+import { readFileSync, rmdirSync, watch, writeFileSync } from 'node:fs'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { totalmem } from 'node:os'
@@ -122,11 +122,12 @@ type Work = {
   program: string
   args: string[]
   leave: () => void
+  kill: () => void
   outOfMemory: () => boolean
 }
 
 export function enterWork(program: string, args: string[], work = shared.work): Work {
-  if (!work) return { program, args, leave: () => {}, outOfMemory: () => false }
+  if (!work) return { program, args, leave: () => {}, kill: () => {}, outOfMemory: () => false }
   const leaf = join(work, `${process.pid}-${randomUUID()}`)
   let killed = false
   return {
@@ -139,6 +140,13 @@ export function enterWork(program: string, args: string[], work = shared.work): 
         if (!isMissing(error)) console.warn(`Work cgroup ${leaf}: ${String(error)}`)
       }
       removeOnceEmpty(leaf)
+    },
+    kill() {
+      try {
+        writeFileSync(join(leaf, 'cgroup.kill'), '1', { flag: 'r+' })
+      } catch (error) {
+        if (!isMissing(error)) throw error
+      }
     },
     outOfMemory: () => killed,
   }

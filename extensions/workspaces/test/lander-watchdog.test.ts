@@ -5,7 +5,8 @@ import { withAbortSignal } from '@earendil-works/chord/context'
 import { afterEach, expect, it, vi } from 'vitest'
 import { context } from '../../../server/harness.ts'
 import { runGroup } from '../../../lib/process-group.ts'
-import { landerSettings, limitsFor, runLanderCheck as run } from '../lander.ts'
+import { landerSettings } from '../lander.ts'
+import { limitsFor, runLanderCheck as run } from '../checks.ts'
 
 vi.mock('../../../lib/process-group.ts', () => ({ runGroup: vi.fn<typeof runGroup>() }))
 const runLanderCheck = (
@@ -47,7 +48,7 @@ it('resets the stall timer on output but stops continuous output at the total li
   hanging(50)
   const ran = runLanderCheck('.', 'print', context, { stall: 0.1, total: 0.3 })
   await vi.advanceTimersByTimeAsync(300)
-  expect((await ran).failure).toMatch(/^Timed out after 300ms\nprogress/)
+  expect((await ran).failure).toMatch(/^Timed out after 300ms: exit 137 \(SIGKILL\)\nprogress/)
   expect(vi.getTimerCount()).toBe(0)
 })
 
@@ -55,11 +56,11 @@ it('defaults to a 2-minute stall and a 10-minute total cap', async () => {
   hanging()
   const silent = runLanderCheck('.', 'sleep', context)
   await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
-  expect((await silent).failure).toBe('Stalled: no output for 2m, stopped')
+  expect((await silent).failure).toBe('Stalled: no output for 2m, stopped: exit 137 (SIGKILL)')
   hanging(60 * 1000)
   const printing = runLanderCheck('.', 'print', context)
   await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
-  expect((await printing).failure).toMatch(/^Timed out after 10m\nprogress/)
+  expect((await printing).failure).toMatch(/^Timed out after 10m: exit 137 \(SIGKILL\)\nprogress/)
   expect(vi.getTimerCount()).toBe(0)
 })
 
@@ -71,7 +72,7 @@ it('stops a printing check at its own timeout, not the default cap', async () =>
   await vi.advanceTimersByTimeAsync(119 * 1000)
   expect(vi.getTimerCount()).toBeGreaterThan(0)
   await vi.advanceTimersByTimeAsync(1000)
-  expect((await ran).failure).toMatch(/^Timed out after 2m\n/)
+  expect((await ran).failure).toMatch(/^Timed out after 2m: exit 137 \(SIGKILL\)\n/)
   // A short timeout also caps the stall limit, and a check without one keeps the defaults.
   expect(limitsFor({ command: 'x', timeout: 30 }, { stall: 120, total: 600 })).toEqual({
     stall: 30,
@@ -93,7 +94,7 @@ it('names the tests that failed before the watchdog fired, even when they left t
   await vi.advanceTimersByTimeAsync(50)
   const failure = (await ran).failure!
   expect(failure).toMatch(
-    /^Timed out after 50ms\nFailed tests so far:\nFAIL {2}test\/cloud-lease.test.ts > hangs on a lease\nnoise/,
+    /^Timed out after 50ms: exit 137 \(SIGKILL\)\nFailed tests so far:\nFAIL {2}test\/cloud-lease.test.ts > hangs on a lease\nnoise/,
   )
   expect(failure.match(/FAIL/g)).toHaveLength(1)
 })
@@ -158,7 +159,9 @@ it('names a check the kernel killed for memory as out of memory', async () => {
     return { code: 137, outOfMemory: true }
   })
   const failure = (await runLanderCheck('.', 'pnpm test', context)).failure!
-  expect(failure).toMatch(/^Out of memory: exit 137\nFailed tests so far:\n× test\/a.test.ts/)
+  expect(failure).toMatch(
+    /^Out of memory: exit 137 \(SIGKILL\)\nFailed tests so far:\n× test\/a.test.ts/,
+  )
 })
 
 it('keeps successful summaries and clears both timers', async () => {

@@ -8,6 +8,7 @@ export type Workspace = {
   source: string
   target: string
   state: 'preparing' | 'ready' | 'failed' | 'removed'
+  setupRetries?: { input: string; count: number }
   error?: string
   landed?: string
   external?: true

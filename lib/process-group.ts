@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process'
 import type { ChildProcessByStdio, SpawnOptions } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { constants as osConstants } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -24,6 +24,7 @@ export type Group = {
   ended: Promise<boolean>
   closed: Promise<void>
   outOfMemory: () => boolean
+  killWork: () => void
 }
 
 export function groupTarget(pid: number) {
@@ -110,6 +111,91 @@ function send(pid: number, name: NodeJS.Signals) {
   }
 }
 
+type ProcessRow = { pid: number; ppid: number; pgid: number; start: string }
+
+export function descendantsOutsideGroup(rows: ProcessRow[], group: number, caller: number) {
+  groupTarget(group)
+  const parents = new Map(rows.map(({ pid, ppid }) => [pid, ppid]))
+  const protectedPids = new Set([0, 1])
+  for (
+    let pid: number | undefined = caller;
+    pid !== undefined && !protectedPids.has(pid);
+    pid = parents.get(pid)
+  )
+    protectedPids.add(pid)
+  if (rows.some(({ pid, pgid }) => pgid === group && protectedPids.has(pid)))
+    throw new Error(`Process group ${group} contains the caller or an ancestor`)
+  const children = new Map<number, number[]>()
+  for (const { pid, ppid } of rows) {
+    const siblings = children.get(ppid) ?? []
+    siblings.push(pid)
+    children.set(ppid, siblings)
+  }
+  const descendants = new Set([
+    group,
+    ...rows.filter(({ pgid }) => pgid === group).map(({ pid }) => pid),
+  ])
+  for (const pid of descendants) for (const child of children.get(pid) ?? []) descendants.add(child)
+  return rows.filter(
+    ({ pid, pgid }) =>
+      Number.isSafeInteger(pid) &&
+      pid > 1 &&
+      pgid !== group &&
+      descendants.has(pid) &&
+      !protectedPids.has(pid),
+  )
+}
+
+function processTable(): ProcessRow[] {
+  if (process.platform === 'darwin')
+    return execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,lstart='], { encoding: 'utf8' })
+      .split('\n')
+      .flatMap((line) => {
+        const row = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*?)\s*$/.exec(line)
+        return row
+          ? [{ pid: Number(row[1]), ppid: Number(row[2]), pgid: Number(row[3]), start: row[4] }]
+          : []
+      })
+  const bootId = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
+  return readdirSync('/proc')
+    .filter((name) => /^\d+$/.test(name))
+    .flatMap((name) => {
+      let stat: string
+      try {
+        stat = readFileSync(`/proc/${name}/stat`, 'utf8')
+      } catch (error) {
+        if (isMissing(error)) return []
+        throw error
+      }
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+      return [
+        {
+          pid: Number(name),
+          ppid: Number(fields[1]),
+          pgid: Number(fields[2]),
+          start: `${bootId}:${fields[19]}`,
+        },
+      ]
+    })
+}
+
+export function escapedDescendants(group: number) {
+  const escaped = descendantsOutsideGroup(processTable(), group, process.pid)
+  return {
+    count: escaped.length,
+    send(name: NodeJS.Signals) {
+      for (const { pid, start } of escaped) {
+        if (identify(pid) !== start) continue
+        try {
+          process.kill(pid, name)
+        } catch (error) {
+          if (!isNoProcess(error)) throw error
+        }
+      }
+    },
+  }
+}
+
 function within<T>(promise: Promise<T>, ms: number) {
   const timer = new AbortController()
   return Promise.race([promise, pace(ms, timer.signal).catch(ignoring(isAborted))]).finally(() =>
@@ -124,11 +210,18 @@ async function pollGoneKeepingOwnershipFresh(pid: number, ms: number) {
   return !groupAlive(pid)
 }
 
-async function drainFreshlyVerifiedGroup(pid: number, graceMs: number) {
+async function drainFreshlyVerifiedGroup(pid: number, graceMs: number, killWork?: () => void) {
+  const escaped = escapedDescendants(pid)
   send(pid, 'SIGTERM')
-  if (await pollGoneKeepingOwnershipFresh(pid, graceMs)) return true
-  send(pid, 'SIGKILL')
-  return pollGoneKeepingOwnershipFresh(pid, 3000)
+  escaped.send('SIGTERM')
+  const [gone] = await Promise.all([
+    pollGoneKeepingOwnershipFresh(pid, graceMs),
+    escaped.count ? pace(graceMs) : Promise.resolve(),
+  ])
+  if (!gone) send(pid, 'SIGKILL')
+  escaped.send('SIGKILL')
+  killWork?.()
+  return gone || pollGoneKeepingOwnershipFresh(pid, 3000)
 }
 
 export function spawnGroup(
@@ -156,12 +249,12 @@ export function spawnGroup(
   })
   const survivorOrUnsignalableGroup = () => false
   const ended = groupAliveAtLeaderReaping
-    .then((remains) => !remains || drainFreshlyVerifiedGroup(child.pid!, grace))
+    .then((remains) => !remains || drainFreshlyVerifiedGroup(child.pid!, grace, work.kill))
     .catch(survivorOrUnsignalableGroup)
     .finally(work.leave)
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
-  const { outOfMemory } = work
-  if (child.pid === undefined) return { child, ended, closed, outOfMemory }
+  const { outOfMemory, kill: killWork } = work
+  if (child.pid === undefined) return { child, ended, closed, outOfMemory, killWork }
   try {
     if (pidFile) {
       writeFileSync(`${pidFile}.start`, `${identify(child.pid)}\n`)
@@ -172,7 +265,7 @@ export function spawnGroup(
     throw error
   }
   child.stdin.end('\n')
-  return { child, ended, closed, outOfMemory }
+  return { child, ended, closed, outOfMemory, killWork }
 }
 
 async function text(path: string) {
@@ -201,9 +294,16 @@ export async function stopGroup(
   const leaderNotReaped = () => leader!.child.exitCode === null && leader!.child.signalCode === null
   if (leader) {
     if (leaderNotReaped()) {
+      const escaped = escapedDescendants(pid)
       send(pid, 'SIGTERM')
-      if ((await within(leader.ended, grace)) === undefined && leaderNotReaped())
-        send(pid, 'SIGKILL')
+      escaped.send('SIGTERM')
+      const [ended] = await Promise.all([
+        within(leader.ended, grace),
+        escaped.count ? pace(grace) : Promise.resolve(),
+      ])
+      if (ended === undefined && leaderNotReaped()) send(pid, 'SIGKILL')
+      escaped.send('SIGKILL')
+      leader.killWork()
     }
     if (
       !(await within(leader.ended, grace + 3500)) &&
@@ -269,10 +369,12 @@ export async function runGroup(
   })
   child.stdout.setEncoding('utf8').on('data', onOutput)
   child.stderr.setEncoding('utf8').on('data', onStderr)
+  let stopping: Promise<void> | undefined
   const stop = () =>
-    child.pid === undefined
-      ? Promise.resolve()
-      : stopGroup(child.pid, { pidFile: options.pidFile, leader: group, grace })
+    (stopping ??=
+      child.pid === undefined
+        ? Promise.resolve()
+        : stopGroup(child.pid, { pidFile: options.pidFile, leader: group, grace }))
   const stopFailedWhileLeaderRunning = Promise.withResolvers<never>()
   const halt = () => {
     inProcess(

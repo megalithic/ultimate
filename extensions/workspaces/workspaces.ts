@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { Context } from '@earendil-works/chord/context'
+import { withAbortSignal } from '@earendil-works/chord/context'
 import {
   configure,
   defineDoc,
@@ -219,6 +220,14 @@ export function workspaces(host: Host) {
       if (sourceWriteQueues.get(source) === queued) sourceWriteQueues.delete(source)
     }
   }
+  const setupQueue = host.resource('workspaces.setup', () => ({
+    tail: Promise.resolve<unknown>(undefined),
+  }))
+  async function serializeSetup<T>(operation: () => Promise<T>): Promise<T> {
+    const queued = settled(setupQueue.tail).then(operation)
+    setupQueue.tail = queued
+    return queued
+  }
   const disk = host.resource(
     'workspaces.disk',
     (): { last?: WorkspaceDisk; running?: Promise<WorkspaceDisk> } => ({}),
@@ -226,7 +235,7 @@ export function workspaces(host: Host) {
   const working = async (tx: Tx, id: ConversationId) =>
     Boolean((await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)).started[id]?.length) ||
     ((await host.want(Branches)?.working(tx, id)) ?? false)
-  const Lander = createLander(host, Workspaces, serializeSourceWrites, {
+  const Lander = createLander(host, Workspaces, serializeSourceWrites, serializeSetup, {
     starter: async (id, context) => host.want(Branches)?.starter(id, context),
     working,
     conclude: async (tx, id) =>
@@ -426,11 +435,14 @@ export function workspaces(host: Host) {
             }
           })
           checkoutCreatedByPreparation = true
-          await setup(
-            workspace.source,
-            workspace.path,
-            await host.projectSettings(),
-            runtime.signal,
+          await serializeSetup(async () =>
+            setup(
+              host.home,
+              workspace.source,
+              workspace.path,
+              await host.projectSettings(),
+              withAbortSignal(runtime.signal, context),
+            ),
           )
           await runtime.commit(async (tx) => {
             ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(task.input.id)].state =
@@ -896,15 +908,27 @@ export function workspaces(host: Host) {
     host.harness().resume()
     return result
   }
+  const retryInput = async (id: ConversationId, context: Context) => {
+    const run = (await host.harness().snapshot(LiveDoc, id, context))?.run
+    return String(run?.inputs.at(-1) ?? run?.first ?? 'idle')
+  }
+  const retryLimit = (workspace: WorkspaceIndex['items'][string], input: string) =>
+    workspace.setupRetries?.input === input && workspace.setupRetries.count >= 2
+  const retryLimitError = (workspace: WorkspaceIndex['items'][string]) =>
+    `Workspace setup failed 3 times; it retries on your next input: ${workspace.error}`
   async function unavailable(id: ConversationId, context: Context) {
     let workspace = await get(id, context)
     if (!workspace) return undefined
     if (workspace.state === 'failed') {
+      const input = await retryInput(id, context)
+      if (retryLimit(workspace, input)) return retryLimitError(workspace)
       const kept = await ready(id, context, true)
       if (kept) return `Workspace setup failed and its checkout keeps changes: ${kept.reason ?? ''}`
       workspace = (await get(id, context))!
-      if (workspace.state === 'failed')
+      if (workspace.state === 'failed') {
+        if (retryLimit(workspace, input)) return retryLimitError(workspace)
         return `Workspace setup failed: ${workspace.error}; fix the cause, then call a tool again to retry the setup`
+      }
     }
     if (workspace.state === 'removed') {
       const kept = await ready(id, context)
@@ -927,6 +951,7 @@ export function workspaces(host: Host) {
     const record = await get(id, context)
     if (!record || record.external) return undefined
     const harness = host.harness()
+    const input = retryFailed ? await retryInput(id, context) : undefined
     const index = await harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context)
     const parent = Object.entries(index?.items ?? {}).find(
       ([, workspace]) => workspace.path === record.source,
@@ -945,13 +970,12 @@ export function workspaces(host: Host) {
           !(
             retryFailed &&
             workspace.state === 'failed' &&
-            !(await lstat(workspace.path).catch((error: NodeJS.ErrnoException) => {
-              if (error.code !== 'ENOENT') throw error
-              return undefined
-            }))
+            (!(await onDisk(workspace.path)) ||
+              (!(await listedBySource(workspace)) && (await onlyIgnored(workspace))))
           )
         )
           return false
+        if (input !== undefined && retryLimit(workspace, input)) return false
         const remaining = await finishRemoval(id, workspace, context)
         if (remaining) return remaining
         const exists = Boolean(await git(workspace.source, 'branch', '--list', workspace.branch))
@@ -986,6 +1010,11 @@ export function workspaces(host: Host) {
               return true
           }
           const saved = savedIndex.items[String(id)]
+          if (input !== undefined)
+            saved.setupRetries = {
+              input,
+              count: (saved.setupRetries?.input === input ? saved.setupRetries.count : 0) + 1,
+            }
           saved.base = base
           saved.state = 'preparing'
           delete saved.error
