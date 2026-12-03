@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { runLanderCheck } from '../../lander.ts'
+import { runLanderCheck } from '../../checks.ts'
 import { context } from '../../../../server/harness.ts'
 import { removeTemp, temp } from '../../../../test/helpers.ts'
 

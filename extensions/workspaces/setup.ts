@@ -1,33 +1,42 @@
 import type { JsonObject } from '@earendil-works/pi-durable'
-import { exec as execWithClosedInput } from '../../lib/exec.ts'
+import type { Context } from '@earendil-works/chord/context'
+import { tmpdir } from 'node:os'
+import {
+  checkPids,
+  checkTemp,
+  defaultCheckLimitsSeconds,
+  limitsFor,
+  parseCheck,
+  runLanderCheck,
+} from './checks.ts'
 
 export async function setup(
+  home: string,
   source: string,
   path: string,
   settings: JsonObject,
-  signal: AbortSignal,
+  context: Context,
 ) {
-  const commands =
-    (settings as { isolates?: { worktree?: { setup?: string[] } } }).isolates?.worktree?.setup ?? []
-  if (!Array.isArray(commands) || !commands.every((command) => typeof command === 'string'))
-    throw new Error('isolates.worktree.setup must be an array of command strings')
-  for (const command of commands) {
-    signal.throwIfAborted()
-    try {
-      await execWithClosedInput('sh', ['-c', command], {
-        cwd: path,
-        env: { ...process.env, ULTIMATE_SOURCE: source },
-        signal,
-        timeout: 120000,
-        killSignal: 'SIGKILL',
-        maxBuffer: 1024 * 1024,
-      })
-    } catch (error) {
-      const output = error as Error & { stdout?: string; stderr?: string }
-      throw new Error(
-        `Worktree setup failed: ${command}\n${`${output.stdout ?? ''}${output.stderr ?? ''}${output.message}`.slice(-4000)}`,
-        { cause: error },
-      )
-    }
+  const entries =
+    (settings as { isolates?: { worktree?: { setup?: unknown } } }).isolates?.worktree?.setup ?? []
+  const commands = Array.isArray(entries) ? entries.map(parseCheck) : undefined
+  if (!commands?.every((command) => command !== undefined))
+    throw new Error(
+      'isolates.worktree.setup must be an array of commands or { "command", "timeout" } with timeout in seconds',
+    )
+  for (const check of commands) {
+    context.abortSignal?.throwIfAborted()
+    const ran = await runLanderCheck(
+      path,
+      check.command,
+      context,
+      checkPids(home),
+      checkTemp(home),
+      limitsFor(check, defaultCheckLimitsSeconds),
+      undefined,
+      { ULTIMATE_SOURCE: source, TMPDIR: process.env.TMPDIR ?? tmpdir() },
+    )
+    if (ran.failure !== undefined)
+      throw new Error(`Worktree setup failed: ${check.command}: ${ran.failure}`)
   }
 }

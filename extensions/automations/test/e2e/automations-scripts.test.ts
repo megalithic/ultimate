@@ -83,6 +83,8 @@ async function writeRun(folder: string, script: string) {
  * Waits until a watcher's first run has failed. These tests queue no model answers, so it fails; an input that arrives
  * while it still runs waits behind the failure for another input and never starts (Pi's default `afterFailedRun`).
  * Without this wait, the next delivery depended on how fast earlier commits ran (#587482: PR #161 made them slower).
+ * It also places the writing brief before a test's own script runs, as a real watcher's brief always is: a brief placed
+ * after the script's DONE resumes the watcher that DONE concluded, as any input does.
  */
 async function failed(app: NonNullable<typeof server>, id: number | undefined) {
   await until(async () => {
@@ -416,6 +418,7 @@ it('stops a recurring script that prints DONE and exits 0 without waking anyone 
     folder(sub.id),
     'n=$(($(cat "$AUTOMATION_STATE/n" 2>/dev/null || echo 0) + 1)); echo $n > "$AUTOMATION_STATE/n"; echo FIRE $n; echo DONE all merged',
   )
+  await failed(app, sub.script!.conversationId)
   await call(app, 'resume', sub.id)
   await until(async () => !!(await get()).script!.exitedAt)
   expect(await get()).toMatchObject({
@@ -454,6 +457,7 @@ it('stops a one-shot that gives up with DONE grey, and tells its subscribers onc
     (
       await (await app.harness.conversation(id as ConversationId, context))!.context(context)
     ).entries.filter((e) => e.conversationId === id && e.kind.startsWith('automations.'))
+  await failed(app, once.script!.conversationId)
   await writeRun(folder(once.id), 'echo checking; echo DONE the window passed without CI')
   await call(app, 'resume', once.id)
   await until(async () => (await inputs(subscriber)).length === 1)
@@ -478,6 +482,7 @@ it('tells the watcher of a single-pass script that exits 0 without FIRE or DONE 
   // Watchers resumed single-pass scripts unchanged after "Process exited with code 0" until they escalated.
   const { app, folder } = sharedFixture()
   const once = await create(app)
+  await failed(app, once.script!.conversationId)
   await writeRun(folder(once.id), 'echo checks still pending')
   await call(app, 'resume', once.id)
   const failures = async () =>
@@ -507,6 +512,7 @@ it('fails a script that reports its checks when its stdout is only ERROR lines f
           context,
         )
       ).entries.filter((e) => e.kind === 'automations.failed')
+    await failed(app, sub.script!.conversationId)
     // Errors from a script that never printed OK count as progress, as before; after OK, progress lines between errors
     // restart the clock, and only steady errors trip it.
     await writeRun(
@@ -948,6 +954,7 @@ it.each([false, true])(
 it('records the exit metadata and event for a successful done one-shot without a failure, and concludes its watcher', async () => {
   const { app, folder } = sharedFixture()
   const sub = await create(app)
+  await failed(app, sub.script!.conversationId)
   await writeRun(folder(sub.id), "trap 'exit 0' TERM; echo FIRE done; while :; do :; done")
   await call(app, 'resume', sub.id)
   await until(

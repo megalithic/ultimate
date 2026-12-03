@@ -50,7 +50,11 @@ recent context and start compacting in the background earlier. `compaction.model
 `reserveTokens`, `keepRecentTokens`, `backgroundTokens`, `enabled`), replaces them field by field. Pi's settings files
 are read when the server starts.
 User config is independent of `ULTIMATE_HOME`. A project's `isolates.worktree` sets its checkouts' `setup` commands and, optionally, where they live (`path`) and
-how they are made and removed (`add`, `remove`); see `extensions/workspaces/README.md`.
+how they are made and removed (`add`, `remove`). A setup entry is a command string or
+`{ "command": "pnpm build", "timeout": 900 }`, with timeout in seconds. Defaults are 2 minutes without output and
+10 minutes total per command; an explicit timeout replaces the total limit and caps the silence limit. Setup is
+queued one at a time per project host, including the lander; failed setup retries at most twice per input, then waits
+for the next input. See `extensions/workspaces/README.md`.
 This repository's `.ultimate/settings.json` holds its isolate setup,
 lander checks and preview model.
 
