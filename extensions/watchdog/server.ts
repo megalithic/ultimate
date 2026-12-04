@@ -157,7 +157,7 @@ export function diagnose(error: string, assistant?: AssistantMessage) {
       hint:
         "The provider rejects this conversation's stored history, so every retry and every new message fails the same way. " +
         (/image/i.test(error)
-          ? 'An image in its history is too large for the provider: message it once image-fit is installed, or compact it (sidebar row menu → Compact context), or hand its work to a fresh branch'
+          ? 'An image in its history is too large for the provider: message it once, since image-fit shrinks oversized history images on the next request; if that fails the same way, compact it (sidebar row menu → Compact context) or hand its work to a fresh branch'
           : 'Hand its work to a fresh branch, and report the error'),
       temporary: false,
       deterministic: true,
@@ -342,7 +342,7 @@ export default function watchdog(host: ExtensionHost) {
           await target.submit(
             {
               type: 'input',
-              content: `${content}\n${task.input.deterministic ? 'Check the conversation; a message alone will not resume it.' : 'Check the conversation; resume it with a message, or tell the user if it needs them.'}`,
+              content: `${content}\n${task.input.deterministic ? 'Check the conversation and follow the hint: retrying the same history fails the same way.' : 'Check the conversation; resume it with a message, or tell the user if it needs them.'}`,
               entry: { kind: FailureEntry.kind, data },
               requestId: `watchdog-report:${failedTask}`,
               whenBusy: 'steer',

@@ -993,7 +993,7 @@ it.each([
     rejectedImage,
     false,
     historyHint +
-      'An image in its history is too large for the provider: message it once image-fit is installed, or compact it (sidebar row menu → Compact context), or hand its work to a fresh branch',
+      'An image in its history is too large for the provider: message it once, since image-fit shrinks oversized history images on the next request; if that fails the same way, compact it (sidebar row menu → Compact context) or hand its work to a fresh branch',
     true,
   ],
   [
@@ -1110,7 +1110,7 @@ it('prunes receipts.tasks entries at or below highWater while keeping active rec
   expect(await f.entries()).toHaveLength(2)
 })
 
-it('reports a rejected history without suggesting a message alone and names authenticated user input', async () => {
+it('reports a rejected history with its own hint and names authenticated user input', async () => {
   const f = await fixture((transcript) =>
     inputText(transcript) === 'fail' ? error(rejectedImage) : fauxAssistantMessage('ok'),
   )
@@ -1125,7 +1125,9 @@ it('reports a rejected history without suggesting a message alone and names auth
   const report = (await f.entries())[0].model![0]
   if (report.role !== 'user') throw new Error('Expected failure report input')
   expect(report.content).toContain(`Its unanswered input from the user: entry ${failed.entry}.`)
-  expect(report.content).toContain('Check the conversation; a message alone will not resume it.')
+  expect(report.content).toContain(
+    'Check the conversation and follow the hint: retrying the same history fails the same way.',
+  )
   expect(report.content).not.toContain('resume it with a message, or tell the user')
   expect((await f.tasks())[0].input).toMatchObject({ temporary: false, deterministic: true })
 })
