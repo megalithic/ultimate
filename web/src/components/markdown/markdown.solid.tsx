@@ -173,7 +173,15 @@ function ConfirmedLink(props: {
         aria-label={`Open link ${props.text} (${props.at ?? ''}: ${props.href})`}
         class="link text-link inline h-auto rounded-sm p-0 align-baseline wrap-anywhere text-[length:inherit] [font-weight:inherit] whitespace-normal"
         data-href={props.href}
-        onClick={() => setOpen(true)}
+        onAuxClick={(event) => {
+          if (event.button === 1 && isWebLink(props.href)) openInTab(props.href)
+        }}
+        onClick={(event) => {
+          if (event.detail > 0 && (event.metaKey || event.ctrlKey) && isWebLink(props.href))
+            openInTab(props.href)
+          else setOpen(true)
+        }}
+        onMouseDown={(event) => event.button === 1 && event.preventDefault()}
         size={null}
         variant={null}
       >
@@ -200,7 +208,7 @@ function ConfirmedLink(props: {
             <Button
               size="sm"
               onClick={() => {
-                window.open(props.href, '_blank', 'noreferrer')
+                openInTab(props.href)
                 setOpen(false)
               }}
             >
@@ -212,6 +220,10 @@ function ConfirmedLink(props: {
     </Show>
   )
 }
+
+const isWebLink = (href: string) => /^https?:$/.test(URL.parse(href)?.protocol ?? '')
+
+const openInTab = (href: string) => window.open(href, '_blank', 'noreferrer')
 
 const omitHref = (attributes: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(attributes).filter(([name]) => name !== 'href'))
