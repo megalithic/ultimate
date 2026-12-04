@@ -29,7 +29,7 @@ vi.mock('../../web/src/sdk/client.ts', async () => {
 })
 
 import type { CodeBlockRenderer, InlineCodeRenderer } from '../../web/src/sdk/types.ts'
-import { Markdown } from '../../web/src/components/markdown/markdown.solid.tsx'
+import { Markdown, MentionText } from '../../web/src/components/markdown/markdown.solid.tsx'
 import { createAgent } from '@ui-sdk/solid/agent'
 import { settle } from '@ui-sdk/core/testing'
 import { renderSolid } from './solid-dom-setup.ts'
@@ -242,6 +242,54 @@ it('asks before opening an external link, which has no live destination', () => 
   flush()
   expect(open).not.toHaveBeenCalled()
   expect(document.body.textContent).toContain('Open external link?')
+  open.mockRestore()
+})
+
+it('opens a web link at once on a modified or middle click, and asks on a plain or keyboard one', () => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  const view = renderSolid(() => (
+    <>
+      <Markdown text="See [docs](https://example.com/docs)." />
+      <MentionText text="Spec at http://example.com/spec now" />
+    </>
+  ))
+  flush()
+  const [docs, spec] = view.querySelectorAll<HTMLButtonElement>('button.link')
+  const click = (link: HTMLElement, init: MouseEventInit) =>
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }))
+  click(docs, { detail: 1, metaKey: true })
+  click(spec, { detail: 1, ctrlKey: true })
+  docs.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+  flush()
+  expect(open.mock.calls).toEqual([
+    ['https://example.com/docs', '_blank', 'noreferrer'],
+    ['http://example.com/spec', '_blank', 'noreferrer'],
+    ['https://example.com/docs', '_blank', 'noreferrer'],
+  ])
+  expect(document.body.textContent).not.toContain('Open external link?')
+  click(docs, { detail: 0, metaKey: true })
+  flush()
+  expect(open).toHaveBeenCalledTimes(3)
+  expect(document.body.textContent).toContain('Open external link?')
+  open.mockRestore()
+})
+
+it('opens nothing but web links on a modified click', () => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  const view = renderSolid(() => (
+    <Markdown text="[b](mailto:a@example.com) [c](javascript:alert(1)) [d](data:text/html,x)" />
+  ))
+  flush()
+  expect(
+    [...view.querySelectorAll('button.link')].map((link) => link.getAttribute('data-href')),
+  ).toEqual(['mailto:a@example.com'])
+  for (const link of view.querySelectorAll('button.link')) {
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, metaKey: true }))
+    link.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+  }
+  flush()
+  expect(open).not.toHaveBeenCalled()
+  expect(view.textContent).not.toContain('alert')
   open.mockRestore()
 })
 
