@@ -71,13 +71,9 @@ it('reads direct markdown and image siblings and lists only readable files, neve
     data: Buffer.from('image').toString('base64'),
     mimeType: 'image/png',
   })
-  expect(await readFolder({ path: absolute }, roots, access)).toMatchObject({
-    files: [
-      { name: 'a.md', path: 'a.md' },
-      { name: 'b.md', path: 'b.md' },
-    ],
-    folders: [],
-  })
+  const listed = await readFolder({ path: absolute }, roots, access)
+  expect(listed.files.map((file) => file.path).toSorted()).toEqual(['a.md', 'b.md'])
+  expect(listed.folders).toEqual([])
   await expect(readFolder({ dir: folder }, roots, access)).rejects.toThrow(/outside the project/)
 })
 

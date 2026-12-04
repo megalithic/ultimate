@@ -99,8 +99,10 @@ function DocumentRow(props: { document: ListedDocument }) {
         </Show>
         <span class="truncate font-mono text-[10.5px] text-muted-foreground/70">
           {props.document.path}
-          <Show when={props.document.mtime}>
-            {(mtime) => ` · edited ${formatAgo(mtime(), now(), { ago: true })}`}
+          <Show when={props.document.mtime ?? props.document.at}>
+            {(at) =>
+              ` · ${props.document.mtime ? 'edited' : 'offered'} ${formatAgo(at(), now(), { ago: true })}`
+            }
           </Show>
         </span>
         <Show when={failed()}>

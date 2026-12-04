@@ -23,8 +23,8 @@ export type ReaderFiles = {
 export type ReaderFolder = {
   root: string
   folder: string
-  /** `title` and `description` come from the file's first 4 KB (`summaryOf`), when it has them. */
-  files: { name: string; path: string; title?: string; description?: string }[]
+  /** Newest `mtime` first; `title` and `description` come from the file's first 4 KB (`summaryOf`), when it has them. */
+  files: { name: string; path: string; mtime: number; title?: string; description?: string }[]
   folders: { name: string; path: string }[]
   truncated: boolean
 }

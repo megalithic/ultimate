@@ -1,5 +1,6 @@
 import { readdir, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
+import { ignoring, isMissing } from '../../lib/errors.shared.ts'
 import { summaryOf } from './blocks.shared.ts'
 import { inside, MARKDOWN, readHead, real, resolveMarkdown } from './paths.ts'
 import type { GrantAccess } from './paths.ts'
@@ -37,7 +38,7 @@ export async function readFolder(
   const { root, absolute } = location
   const granted = 'granted' in location && location.granted
   const entries = await readdir(absolute, { withFileTypes: true })
-  const files: ReaderFolder['files'] = []
+  const files: { name: string; path: string }[] = []
   const folders: ReaderFolder['folders'] = []
   for (const entry of entries.slice(0, 500)) {
     if (entry.name.startsWith('.') || SKIP.has(entry.name) || entry.isSymbolicLink()) continue
@@ -60,14 +61,22 @@ export async function readFolder(
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
   const described = await Promise.all(
     files.map(async (file) => {
-      const head = await readHead(join(absolute, file.name))
-      return head === undefined ? file : { ...file, ...summaryOf(head) }
+      const path = join(absolute, file.name)
+      const [head, stats] = await Promise.all([
+        readHead(path),
+        stat(path).catch(ignoring(isMissing)),
+      ])
+      if (!stats) return []
+      const dated = { ...file, mtime: stats.mtimeMs }
+      return [head === undefined ? dated : { ...dated, ...summaryOf(head) }]
     }),
-  )
+  ).then((all) => all.flat())
+  const newest = (a: { name: string; mtime: number }, b: { name: string; mtime: number }) =>
+    b.mtime - a.mtime || byName(a, b)
   return {
     root,
     folder: relative(root, absolute),
-    files: described.toSorted(byName),
+    files: described.toSorted(newest),
     folders: folders.toSorted(byName),
     truncated: entries.length > 500,
   }
