@@ -2,10 +2,18 @@ import { crc32, deflateSync } from 'node:zlib'
 import type { ImageContent, Message } from '@earendil-works/pi-ai'
 import type { GenerationHooks, HookApi, ToolHooks } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
+import { createModels } from '@earendil-works/pi-ai/models'
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+} from '@earendil-works/pi-ai/providers/faux'
+import { AgentDoc, createRegistry, Harness, MemoryStorage } from '@earendil-works/pi-durable'
+import { createTestExtensionHost } from '../../../test/helpers.ts'
+import codingTools from '../server.ts'
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node'
 import { expect, it } from 'vitest'
-import type { ExtensionHost } from '../../../server/extensions.ts'
-import imageFit from '../server.ts'
+import { imageFitHooks } from '../image-fit.ts'
 
 function png(width: number, height: number): ImageContent {
   const chunk = (type: string, data: Buffer) => {
@@ -40,9 +48,9 @@ function expectFits(image: ImageContent) {
 
 async function fixture() {
   const images = await createNodePhotonImages({ worker: false })
-  const extension = imageFit({ images } as ExtensionHost)
-  const tool = extension.hooks![0].handlers as ToolHooks
-  const generation = extension.hooks![1].handlers as GenerationHooks
+  const hooks = imageFitHooks(images)
+  const tool = hooks[0].handlers as ToolHooks
+  const generation = hooks[1].handlers as GenerationHooks
   const api = { snapshot: async () => undefined } as unknown as HookApi
   return { tool, generation, api }
 }
@@ -99,4 +107,83 @@ it('returns undefined when no image exceeds the model limits', async () => {
   const { generation, api } = await fixture()
   const messages: Message[] = [{ role: 'user', content: [png(12, 12)], timestamp: 0 }]
   expect(await generation.beforeRequest({ messages }, api, context)).toBeUndefined()
+})
+
+it('fits stored tool-result images for an existing coding-tools-only agent before the provider request', async () => {
+  const images = await createNodePhotonImages({ worker: false })
+  const registry = createRegistry()
+  registry.install(
+    codingTools(
+      createTestExtensionHost({
+        images,
+        home: '',
+        userHome: '/home/someone',
+        skills: () => [],
+        need: () => ({}),
+        onOpen: () => {},
+        react: () => {},
+      }),
+    ),
+  )
+  const models = createModels()
+  const faux = fauxProvider()
+  let received: Message[] = []
+  faux.setResponses([
+    (request) => {
+      received = request.messages
+      return fauxAssistantMessage('Recovered')
+    },
+  ])
+  models.setProvider(faux.provider)
+  const harness = await Harness.open(new MemoryStorage(), { models, registry }, context)
+  try {
+    const conversation = await harness.root(context, {
+      agent: { model: { provider: 'faux', modelId: 'faux-1' } },
+    })
+    const tall = png(1029, 3168)
+    await conversation.commit(async (tx) => {
+      ;(await tx.doc(AgentDoc, conversation.id)).extensions = ['coding-tools']
+      await tx.appendEntry(conversation.id, {
+        kind: 'pi.user',
+        model: [
+          { role: 'user', content: Array.from({ length: 21 }, () => png(12, 12)), timestamp: 0 },
+        ],
+      })
+      await tx.appendEntry(conversation.id, {
+        kind: 'pi.assistant',
+        model: [
+          fauxAssistantMessage([fauxToolCall('mcp.export_png', {}, { id: 'export' })], {
+            stopReason: 'toolUse',
+          }),
+        ],
+      })
+      await tx.appendEntry(conversation.id, {
+        kind: 'pi.tool-result',
+        model: [
+          {
+            role: 'toolResult',
+            toolCallId: 'export',
+            toolName: 'mcp.export_png',
+            content: [tall],
+            isError: false,
+            timestamp: 0,
+          },
+        ],
+      })
+    }, context)
+    expect((await harness.snapshot(AgentDoc, conversation.id, context))?.extensions).toEqual([
+      'coding-tools',
+    ])
+    const receipt = await conversation.submit({ type: 'input', content: 'Try again' }, context)
+    expect(await receipt.wait(context)).toMatchObject({ status: 'done' })
+    const result = received.find((message) => message.role === 'toolResult')
+    expect(result).toBeDefined()
+    if (result?.role !== 'toolResult') throw new Error('Expected tool result at provider')
+    expect(result.content).toHaveLength(1)
+    const image = result.content[0]
+    if (image.type !== 'image') throw new Error('Expected image at provider')
+    expectFits(image)
+  } finally {
+    await harness.close(context)
+  }
 })

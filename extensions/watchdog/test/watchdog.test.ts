@@ -992,7 +992,7 @@ it.each([
     rejectedImage,
     false,
     historyHint +
-      'An image in its history is too large for the provider: message it once, since image-fit shrinks oversized history images on the next request; if that fails the same way, compact it (sidebar row menu → Compact context) or hand its work to a fresh branch',
+      'An image in its history is too large for the provider: message it once, since coding-tools shrinks oversized history images on the next request; if that fails the same way, compact it (sidebar row menu → Compact context) or hand its work to a fresh branch',
     true,
   ],
   [
