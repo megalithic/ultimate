@@ -464,7 +464,7 @@ export default function watchdog(host: ExtensionHost) {
           entry.data &&
           typeof entry.data === 'object' &&
           !Array.isArray(entry.data) &&
-          typeof entry.data.login === 'string'
+          typeof entry.data.device === 'string'
         )
           userInputs.push(entry.id)
       }

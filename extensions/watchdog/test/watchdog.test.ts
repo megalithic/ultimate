@@ -1109,14 +1109,18 @@ it('prunes receipts.tasks entries at or below highWater while keeping active rec
   expect(await f.entries()).toHaveLength(2)
 })
 
-it('reports a rejected history with its own hint and names authenticated user input', async () => {
+it("reports a rejected history with its own hint and names a local writer's input without a login", async () => {
   const f = await fixture((transcript) =>
     inputText(transcript) === 'fail' ? error(rejectedImage) : fauxAssistantMessage('ok'),
   )
   const branch = await f.conversation('Export diagram')
   const conversation = (await f.harness.conversation(branch, context))!
   const receipt = await conversation.submit(
-    { type: 'input', content: 'fail', entry: { kind: 'pi.user', data: { login: 'someone' } } },
+    {
+      type: 'input',
+      content: 'fail',
+      entry: { kind: 'pi.user', data: { device: 'desktop chrome on macos' } },
+    },
     context,
   )
   const failed = await receipt.wait(context)
@@ -1129,4 +1133,18 @@ it('reports a rejected history with its own hint and names authenticated user in
   )
   expect(report.content).not.toContain('resume it with a message, or tell the user')
   expect((await f.tasks())[0].input).toMatchObject({ temporary: false, deterministic: true })
+})
+
+it("does not name an automatic input without a writer as the user's", async () => {
+  const f = await fixture((transcript) =>
+    inputText(transcript) === 'fail' ? error(rejectedImage) : fauxAssistantMessage('ok'),
+  )
+  const branch = await f.conversation('Export diagram')
+  const conversation = (await f.harness.conversation(branch, context))!
+  const receipt = await conversation.submit({ type: 'input', content: 'fail' }, context)
+  await receipt.wait(context)
+  await until(async () => (await f.entries()).length === 1)
+  const report = (await f.entries())[0].model![0]
+  if (report.role !== 'user') throw new Error('Expected failure report input')
+  expect(report.content).not.toContain('Its unanswered input from the user')
 })
