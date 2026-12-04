@@ -292,8 +292,13 @@ it('puts pinned items first and stale ones next, each shown once and at most thr
   ])
   expect(keysOf(layout(entries, view({ pins, selected: 's4' })))[1]).toEqual([
     'stale',
-    ['s1', 's2', 's3', 's4'],
-    0,
+    ['s1', 's2', 's4'],
+    1,
+  ])
+  expect(keysOf(layout(entries, view({ pins, selected: 's2' })))[1]).toEqual([
+    'stale',
+    ['s1', 's2', 's3'],
+    1,
   ])
   expect(keysOf(layout(entries, view({ pins: pins.slice(0, 1), staleOnTop: false })))).toEqual([
     ['pinned', ['p1'], 0],

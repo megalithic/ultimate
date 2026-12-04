@@ -45,12 +45,11 @@ export function useInboxView(placed: Accessor<readonly Placed[]>, now: Accessor<
   const stale = createMemo(() => placed().filter((entry) => now() - entry.at > STALE_AFTER_MS))
   const pinned = (entry: Anchor) => isPinned(pins(), entry)
   const togglePin = (entry: Anchor) =>
-    setPins((current) => {
-      const present = current.filter((pin) => isPinned(placed(), pin))
-      return isPinned(present, entry)
-        ? present.filter((pin) => pin.key !== entry.key)
-        : [...present, { key: entry.key, at: entry.at }]
-    })
+    setPins((current) =>
+      isPinned(current, entry)
+        ? current.filter((pin) => pin.key !== entry.key || pin.at !== entry.at)
+        : [...current, { key: entry.key, at: entry.at }],
+    )
   const toggleExpanded = (block: BlockId) =>
     setExpanded((current) =>
       current.includes(block) ? current.filter((id) => id !== block) : [...current, block],

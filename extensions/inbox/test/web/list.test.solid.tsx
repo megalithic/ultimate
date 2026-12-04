@@ -198,3 +198,19 @@ it('pins items above the rest, three at a time, and keeps stale ones on top unti
   )
   expect(uiState.get('ext.inbox.stale-on-top')).toBe(false)
 })
+
+it('changes only the toggled pin, keeping pins of items not loaded here', async ({
+  onTestFinished,
+}) => {
+  const now = Date.now()
+  const elsewhere = { key: 'message:99', at: now - 5000 }
+  const { act } = await mount([waiting('a:1', now - 1000, 'action')], onTestFinished)
+  uiState.set('ext.inbox.pinned', [elsewhere])
+  flush()
+  await act('Pin a:1 (a:1)', 'setPressed', [true])
+  await uiState.flush()
+  expect(uiState.get('ext.inbox.pinned')).toEqual([elsewhere, { key: 'a:1', at: now - 1000 }])
+  await act('Unpin a:1 (a:1)', 'setPressed', [false])
+  await uiState.flush()
+  expect(uiState.get('ext.inbox.pinned')).toEqual([elsewhere])
+})

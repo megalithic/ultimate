@@ -43,7 +43,7 @@ handoffs do not ask about drafts.
   same key is no longer pinned.
 - **Stale**: the header's `N stale · on top` toggle, on by default, keeps items waiting over a day under the pinned
   ones; off, they return to the list in their place. Without stale items the header shows the oldest wait instead.
-- Pinned and stale blocks show three items each, with **N more** / **less**; the shown item is never folded away.
+- Pinned and stale blocks show three items each, with **N more** / **less**; a selected item beyond the first three takes the third slot, so a folded block never shows more than three.
   Each item appears once: pinned beats stale, stale beats the list. The filter applies to every block.
 - **Reading pane** for the selected item: the title with inline Markdown and working links, without title images,
   the rest of the text (messages' `Body`), its forwarded images
@@ -69,8 +69,8 @@ list's order (by block, then newest first), or the last row if none follows, and
 a newer arrival never takes its place. With no selection they show the first row. Desktop ignores `open`; the phone's
 back arrow clears `open` without forgetting the selection.
 
-The view keeps four more durable keys: `ext.inbox.pinned` (`{ key, at }[]`, shared by every viewer and device, and
-pruned of items that left the next time a pin changes), and per viewer `ext.inbox.filter`, `ext.inbox.stale-on-top`
+The view keeps four more durable keys: `ext.inbox.pinned` (`{ key, at }[]`, shared by every viewer and device; a
+pin toggle changes only its own pin, and pins of items no longer waiting stay stored but show nothing), and per viewer `ext.inbox.filter`, `ext.inbox.stale-on-top`
 and `ext.inbox.expanded` (the blocks showing all their items). The sidebar row, the To-dos row, the rail badge and
 the app badge count everything, whatever the filter.
 

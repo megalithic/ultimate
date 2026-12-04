@@ -346,8 +346,13 @@ export function layout<T extends Anchor & { kind: string }>(entries: readonly T[
       .filter((entry) => blockOf(entry) === id)
       .map((entry) => ({ ...entry, rank, pinned: id === 'pinned' }))
     const capped = id !== 'rest' && !view.expanded.includes(id)
+    const beyond = all.findIndex((entry) => entry.key === view.selected) >= SHOWN_PER_BLOCK
     const rows = capped
-      ? all.filter((entry, index) => index < SHOWN_PER_BLOCK || entry.key === view.selected)
+      ? all.filter((entry, index) =>
+          beyond
+            ? index < SHOWN_PER_BLOCK - 1 || entry.key === view.selected
+            : index < SHOWN_PER_BLOCK,
+        )
       : all
     return { id, rows, total: all.length, hidden: all.length - rows.length }
   }).filter((block) => block.total > 0)
