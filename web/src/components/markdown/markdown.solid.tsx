@@ -208,7 +208,7 @@ function ConfirmedLink(props: {
             <Button
               size="sm"
               onClick={() => {
-                openInTab(props.href)
+                window.open(props.href, '_blank', 'noreferrer')
                 setOpen(false)
               }}
             >
