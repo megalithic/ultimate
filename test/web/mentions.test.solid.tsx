@@ -48,6 +48,30 @@ it('leaves short numbers, words, paths, URLs and entities alone', () => {
   ).toEqual([])
 })
 
+it('finds card and message references, as written, with their message href', () => {
+  const parts = splitMentions(
+    'Where is card 125? See Message 209, (message 7), card #1234. Not scorecard 3.',
+  )
+  expect(
+    parts.flatMap((part) =>
+      typeof part === 'string' ? [] : [{ href: part.href, text: part.text }],
+    ),
+  ).toEqual([
+    { href: '#message-125', text: 'card 125' },
+    { href: '#message-209', text: 'Message 209' },
+    { href: '#message-7', text: 'message 7' },
+    { href: '#message-1234', text: 'card #1234' },
+  ])
+  expect(mentions('card12, card 12x, message 2.5, re-message 4, card 3/4, message #5')).toEqual([])
+  expect(mentions('1. Update the card\n2. Fix the commit message\n3. Rebase')).toEqual([])
+  expect(splitMentions('I will message #108130 with the fix')[1]).toMatchObject({
+    href: mentionHref('108130'),
+    text: '#108130',
+  })
+  expect(parseMessageMention('#message-125')).toBe(125)
+  expect(parseMessageMention(mentionHref('125'))).toBeUndefined()
+})
+
 it('round-trips a mention through its href', () => {
   expect(parseMention(mentionHref('157029'))).toEqual({
     conversation: 157029,
@@ -84,6 +108,50 @@ it('turns text mentions into links but never inside code or existing links', () 
   ])
   expect(tree.children?.[1]).toEqual({ type: 'code', value: 'echo #157833' })
   expect(tree.children?.[2]?.children).toEqual([text('#157833')])
+})
+
+it('keeps the text of an inline HTML link as that link', () => {
+  const html = (value: string): Node => ({ type: 'html', value })
+  const paragraph: Node = {
+    type: 'paragraph',
+    children: [
+      html('<a href="https://example.org">'),
+      text('card 7'),
+      html('</a>'),
+      html('<a href="https://example.org">'),
+      { type: 'strong', children: [text('card 9')] },
+      html('</a>'),
+      text(' card 8'),
+    ],
+  }
+  remarkMentions()({ type: 'root', children: [paragraph] })
+  expect(paragraph.children).toEqual([
+    html('<a href="https://example.org">'),
+    text('card 7'),
+    html('</a>'),
+    html('<a href="https://example.org">'),
+    { type: 'strong', children: [text('card 9')] },
+    html('</a>'),
+    text(' '),
+    { type: 'link', url: '#message-8', children: [text('card 8')] },
+  ])
+})
+
+it('leaves a URL in inline code inside an inline HTML link alone, and links a tab-separated card in Markdown', () => {
+  const html = (value: string): Node => ({ type: 'html', value })
+  const code = { type: 'inlineCode', value: 'https://example.org/inner' }
+  const paragraph: Node = {
+    type: 'paragraph',
+    children: [html('<a href="https://example.org">'), code, html('</a>'), text(' see card\t9')],
+  }
+  remarkMentions()({ type: 'root', children: [paragraph] })
+  expect(paragraph.children).toEqual([
+    html('<a href="https://example.org">'),
+    code,
+    html('</a>'),
+    text(' see '),
+    { type: 'link', url: '#message-9', children: [text('card\t9')] },
+  ])
 })
 
 it('renders a known mention as its chip and an unknown one as its text', () => {

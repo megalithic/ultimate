@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
 import { describe, expect, it } from 'vitest'
-import { prepareFauxServer as prepareServer, until, post, attach } from './helpers.ts'
+import { notices, prepareFauxServer as prepareServer, until, post, attach } from './helpers.ts'
 import { context } from '../server/harness.ts'
 import type { ServerEvents } from '../shared/protocol.ts'
 import { fixture, orderedSource } from './server-fixture.ts'
@@ -291,7 +291,6 @@ export const actions = {
   // new document definition, every read of the stored document threw, and a lander and a subagent reporter faulted.
   it('holds extension reloads once the core changed on disk, until the new core loads them', async () => {
     const { server, options } = await fixture(true)
-    const stream = await attach(server)
     const loaded = server.host.build().extensions.counter
     const landed = join(options.ultimateRoot, 'shared/landed.ts')
     await writeFile(landed, 'export const landed = 1\n')
@@ -299,12 +298,8 @@ export const actions = {
     const value = join(options.ultimateRoot, 'extensions/counter/value.ts')
     await writeFile(value, "export const value = 'new'")
     server.vite.watcher.emit('change', value)
-    await until(() =>
-      stream.events.some(
-        (event) =>
-          event.name === 'notice' &&
-          (event.data as { message: string }).message.includes('reloads wait'),
-      ),
+    await until(async () =>
+      (await notices(server)).some((notice) => notice.message.includes('reloads wait')),
     )
     expect(server.host.build().extensions.counter).toBe(loaded)
     await rm(landed)
@@ -313,7 +308,6 @@ export const actions = {
     const installed = server.host.registry.snapshot().extension('counter')!
     const section = installed.sections![0]
     expect(await section.render({} as Parameters<typeof section.render>[0], context)).toBe('new')
-    await stream.close()
   })
   it('reloads a changed extension promptly after a worktree under the clone writes many files', async () => {
     const prepared = { count: 0 }

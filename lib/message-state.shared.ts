@@ -2,13 +2,17 @@ type Status = {
   reply: boolean
   state: string
   to: number | 'user' | 'remote'
+  from?: number | 'user' | 'remote'
   closed?: { replacedBy: number } | { concluded: true }
 }
 
-export const isOpen = (message: Status) =>
-  message.reply && (message.state === 'sent' || message.state === 'delivered')
+const expectsReply = (message: Status) =>
+  message.reply && message.to !== 'remote' && message.from !== 'remote'
 
-export const isOwed = (message: Status) => message.reply && message.state === 'delivered'
+export const isOpen = (message: Status) =>
+  expectsReply(message) && (message.state === 'sent' || message.state === 'delivered')
+
+export const isOwed = (message: Status) => expectsReply(message) && message.state === 'delivered'
 
 export const openQuestion = (message: Status) => message.to === 'user' && isOwed(message)
 

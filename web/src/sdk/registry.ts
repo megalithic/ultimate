@@ -21,6 +21,7 @@ import type {
   ImageRenderer,
   LinkRenderer,
   PanelContribution,
+  ShortcutMap,
   SlotName,
   SurfaceContribution,
   ToolRenderer,
@@ -58,6 +59,8 @@ export interface SurfaceItem extends SurfaceContribution {
 }
 export interface CommandItem extends CommandContribution {
   extension: string
+  /** The keys its contribution declares, before the user's shortcuts apply. */
+  defaultKeys?: string
 }
 export interface DocumentItem extends DocumentContribution {
   extension: string
@@ -403,12 +406,19 @@ export function commandApplies(
 export function commandItems(
   records: readonly ExtensionRecord[],
   base: readonly CommandItem[] = [],
+  shortcuts: ShortcutMap = {},
 ): CommandItem[] {
   const byId = new Map(base.map((command) => [command.id, command]))
   for (const { name, extension } of records)
     for (const command of extension?.commands ?? [])
       byId.set(command.id, { ...command, extension: name })
-  return [...byId.values()]
+  return [...byId.values()].map((command) => ({
+    ...command,
+    keys: Object.hasOwn(shortcuts, command.id)
+      ? (shortcuts[command.id] ?? undefined)
+      : command.keys,
+    defaultKeys: command.keys,
+  }))
 }
 
 export function documentItems(records: readonly ExtensionRecord[]): Map<string, DocumentItem> {

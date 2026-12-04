@@ -93,6 +93,23 @@ export function selectionAfterChange(
   )
 }
 
+export type CardMention = {
+  message: Message
+  from: ConversationId
+  state: 'waiting' | 'answered' | 'dismissed' | undefined
+}
+
+export function cardMention(messages: readonly Message[], id: number): CardMention | undefined {
+  const message = messages.find((candidate) => candidate.id === id)
+  if (message?.to !== 'user' || typeof message.from !== 'number') return undefined
+  const state = openQuestion(message)
+    ? 'waiting'
+    : message.state === 'answered' || message.state === 'dismissed'
+      ? message.state
+      : undefined
+  return { message, from: message.from, state }
+}
+
 export function lead(text: string) {
   const trimmed = text.trimStart()
   const bold = /^\*\*(.+?)\*\*[:.]?\s*/.exec(trimmed)

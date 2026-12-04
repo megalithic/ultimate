@@ -28,6 +28,16 @@ export function Shortcut(props: { keys: string }) {
   )
 }
 
+export function useCommandKeys() {
+  const commands = useCommands()
+  return (id: string) => commands().find((command) => command.id === id)?.keys
+}
+
+export function CommandKeys(props: { command: string }) {
+  const keysOf = useCommandKeys()
+  return <Show when={keysOf(props.command)}>{(keys) => <Shortcut keys={keys()} />}</Show>
+}
+
 export function CommandPalette() {
   const open = useStore((state) => state.ui.paletteOpen)
   const state = useStore((current) => current)
@@ -51,6 +61,7 @@ export function CommandPalette() {
       <DialogContent
         backdropClass="data-ending-style:transition-none"
         class="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 font-mono data-ending-style:transition-none sm:max-w-xl"
+        data-showme-dismiss
         showCloseButton={false}
       >
         <DialogTitle class="sr-only">Command Palette</DialogTitle>

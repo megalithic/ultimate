@@ -1,3 +1,4 @@
+import { sideSession } from '../../lib/side-session.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -47,7 +48,7 @@ import {
 } from '../../lib/question-cards.shared.ts'
 import type { CardState } from '../../lib/question-cards.shared.ts'
 import { UiState } from '../../shared/ui-state.ts'
-import type { Device } from '../../shared/events.ts'
+import type { Device, Writer } from '../../shared/events.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 import {
   answerIncludingClosingToolResults,
@@ -696,6 +697,7 @@ function spoken(turn: SideChatTurn, fork: SideChatFork) {
 
 async function wordsOf(tx: Tx, session: ConversationId, fork: SideChatFork) {
   const turns: string[] = []
+  let writer: Partial<Writer> = {}
   let cursor: Cursor | undefined
   do {
     const page = await tx.scanEntries(
@@ -708,7 +710,11 @@ async function wordsOf(tx: Tx, session: ConversationId, fork: SideChatFork) {
       cursor,
     )
     for (const entry of page.items)
-      if (SideChatTurnEntry.is(entry)) turns.push(spoken(entry.data, fork))
+      if (SideChatTurnEntry.is(entry)) {
+        turns.push(spoken(entry.data, fork))
+        const { device, login, zone } = entry.data
+        writer = device ? { device, ...(login ? { login } : {}), ...(zone ? { zone } : {}) } : {}
+      }
     cursor = page.next
   } while (cursor)
   const said = turns.map((turn) => turn.trim()).filter(Boolean)
@@ -716,7 +722,7 @@ async function wordsOf(tx: Tx, session: ConversationId, fork: SideChatFork) {
   let size = 0
   while (kept < said.length && (kept === 0 || size + said.at(-1 - kept)!.length <= MAX_WORDS))
     size += said.at(-1 - kept++)!.length
-  return { words: said.slice(said.length - kept), earlier: said.length - kept }
+  return { words: said.slice(said.length - kept), earlier: said.length - kept, writer }
 }
 
 const unwrap = <T extends object>(args: unknown) =>
@@ -904,7 +910,7 @@ export const actions = {
       throw new Error('Expected a message id')
     return openOnQuestion(host, message)
   }),
-  answer: implementAction(AnswerAction, async (args, { host, device }) => {
+  answer: implementAction(AnswerAction, async (args, { host, device, writer }) => {
     const { source, fork, message, answer, draft } = unwrap<{
       source: unknown
       fork: unknown
@@ -936,12 +942,12 @@ export const actions = {
       reply: {
         message: question,
         text: replyText(answer, card?.questions ?? []),
-        ...(device ? { device } : {}),
+        ...(writer && device ? { device } : {}),
       },
     })
     return { conversation: id }
   }),
-  turn: implementAction(TurnAction, async (args, { host }) => {
+  turn: implementAction(TurnAction, async (args, { host, writer }) => {
     const {
       key,
       text,
@@ -1009,6 +1015,7 @@ export const actions = {
       ...(typeof hint === 'string' && hint.trim() ? { hint: hint.trim() } : {}),
       ...(pictures.length ? { images: pictures.length } : {}),
       ...(typeof page === 'string' && page ? { page } : {}),
+      ...writer,
     }
     const words =
       typeof audio === 'string'
@@ -1294,6 +1301,7 @@ function quietTask(host: ExtensionHost) {
               {
                 model,
                 response: await runtime.memo<ResponseReceipt>(`response:${memo}`, ctx),
+                session: await sideSession(runtime, runtime.conversationId, ctx),
                 save: (answer) => runtime.memo(`response:${memo}`, answer, ctx),
               },
             )
@@ -1618,7 +1626,8 @@ export default function sideChatExtension(host: ExtensionHost) {
                   .toReversed()
               : []
             if (shared.length) handoff.images = shared.length
-            const { words, earlier } = await wordsOf(tx, api.conversationId, session)
+            const { words, earlier, writer } = await wordsOf(tx, api.conversationId, session)
+            Object.assign(handoff, writer)
             if (words.length) handoff.words = words
             if (earlier) handoff.earlier = earlier
             const latest = (await tx.scanEntries({ conversationId: api.conversationId }, 1))

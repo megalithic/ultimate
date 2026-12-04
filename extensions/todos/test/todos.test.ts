@@ -42,14 +42,6 @@ it('adds to-dos by owner and refuses empty text or an unknown owner', async () =
   expect((await list(tx)).map((todo) => todo.id)).toEqual([1, 2])
 })
 
-it('states the text limit in the todo tool schema', () => {
-  const tool = todosExtension(createTestExtensionHost({ implement: () => {} })).tools!.find(
-    (item) => item.name === 'todo',
-  )!
-  const text = (tool.parameters as { properties: Record<string, object> }).properties.text
-  expect(text).toMatchObject({ description: expect.stringContaining('at most 300 characters') })
-})
-
 it('adds through TodosApi once per key, even after the to-do left the list', async () => {
   const { tx } = fakeTx()
   let service: TodosService | undefined
@@ -132,6 +124,8 @@ it("keeps the todo tool to @ultimate and the note to @ultimate's inputs", async 
     }),
   )
   const tool = extension.tools!.find((candidate) => candidate.name === 'todo')!
+  // Models only learned the 300-character limit from a rejected call.
+  expect(tool.parameters).toMatchObject({ properties: { text: { maxLength: 300 } } })
   const run = (conversationId: number, args: object) =>
     tool.execute(
       args as never,

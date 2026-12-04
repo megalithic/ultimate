@@ -14,7 +14,7 @@ const NOT_OPEN = 'These questions are no longer open'
 
 export const userActions = ['answer', 'dismiss']
 export const actions = {
-  answer: implementAction(AnswerAction, async (args, { host, signal, device }) => {
+  answer: implementAction(AnswerAction, async (args, { host, signal, device, writer }) => {
     const data = args as Reply & { messageId: number; onlyOpen?: boolean }
     if (!data || !Number.isSafeInteger(data.messageId)) throw new Error('Invalid answers')
     if (data.onlyOpen !== undefined && typeof data.onlyOpen !== 'boolean')
@@ -41,19 +41,19 @@ export const actions = {
           data.messageId,
           reply.text,
           withAbortSignal(signal, context),
-          device,
+          writer && device,
           undefined,
           reply.scope,
         ),
     }
   }),
-  dismiss: implementAction(DismissAction, async (args, { host, signal, device }) => {
+  dismiss: implementAction(DismissAction, async (args, { host, signal, device, writer }) => {
     const data = args as { messageId: number }
     if (!data || !Number.isSafeInteger(data.messageId)) throw new Error('Invalid message')
     return {
       id: await host
         .need(MessagesApi)
-        .dismiss(data.messageId, withAbortSignal(signal, context), device),
+        .dismiss(data.messageId, withAbortSignal(signal, context), writer && device),
     }
   }),
 }

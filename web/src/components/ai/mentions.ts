@@ -5,7 +5,7 @@ const quantity =
 const name = '[\\w-](?:[\\w.-]*[\\w-])?'
 const projectName = '[A-Za-z_.](?:[\\w.-]*[\\w-])?'
 const globalMessageIdMention = new RegExp(
-  `(?<![\\w/#&-])(?:[Mm]essage|[Cc]ard) (\\d+)(?:@(${projectName})(?::(${name}))?)?(?![\\w/@]|[.:]\\w|${quantity})`,
+  `(?<![\\w/#&-])(?:[Mm]essage[ \\t]|[Cc]ard[ \\t]#?)(\\d+)(?:@(${projectName})(?::(${name}))?)?(?![\\w/@]|[.,:]\\d|[.:]\\w|${quantity})`,
   'g',
 )
 const idEnd = `(?![\\w/@]|[.:]\\w|${quantity})`
@@ -22,6 +22,8 @@ export const mentionHref = (conversation: string, entry?: string) =>
   `#conversation-${conversation}${entry ? `-${entry}` : ''}`
 export const messageHref = (message: string, project?: string, machine?: string) =>
   `#message-${message}${project ? `@${project}${machine ? `:${machine}` : ''}` : ''}`
+
+export const messageMentionHref = (message: string) => `#message-${message}`
 
 export function parseMention(href: string) {
   const match = /^#conversation-(\d+)(?:-(\d+))?$/.exec(href)
@@ -46,6 +48,11 @@ export function parseRemoteMessageMention(href: string) {
     ? { message, project: match[2], ...(match[3] ? { machine: match[3] } : {}) }
     : undefined
 }
+
+export const isMentionHref = (href: string) =>
+  parseMention(href) !== undefined ||
+  parseMessageMention(href) !== undefined ||
+  parseRemoteMessageMention(href) !== undefined
 
 type Mention = { text: string; href: string } & (
   | { conversation: string; entry?: string }
@@ -243,17 +250,29 @@ export function remarkMentions() {
   const visit = (node: Node) => {
     const preservesExistingLink = () => node.type === 'link' || node.type === 'linkReference'
     if (!node.children || preservesExistingLink()) return
-    const children = foldGfmEmailAutolinksIntoMentions(node.children).map((child) => {
-      const code = child.type === 'inlineCode' ? child.value?.trim() : undefined
-      return code && isWebUrl(code) ? { type: 'link', url: code, children: [child] } : child
+    const folded = foldGfmEmailAutolinksIntoMentions(node.children)
+    let open = false
+    const insideHtmlLink = folded.map((child) => {
+      if (child.type === 'html' && child.value) {
+        if (/^<a[\s>]/i.test(child.value)) open = true
+        if (/^<\/a\s*>/i.test(child.value)) open = false
+      }
+      return open
     })
-    const segments = children.map((child) =>
-      child.type === 'text' && child.value ? child.value : undefined,
+    const children = folded.map((child, index) => {
+      const code = child.type === 'inlineCode' ? child.value?.trim() : undefined
+      return code && isWebUrl(code) && !insideHtmlLink[index]
+        ? { type: 'link', url: code, children: [child] }
+        : child
+    })
+    const segments = children.map((child, index) =>
+      !insideHtmlLink[index] && child.type === 'text' && child.value ? child.value : undefined,
     )
-    const pieces = segments.some((text) => text && /#|messages? |cards? /i.test(text))
+    const pieces = segments.some((text) => text && /#|messages?[ \t]|cards?[ \t]/i.test(text))
       ? splitMentionsAcross(segments)
       : undefined
     node.children = children.flatMap((child, index) => {
+      if (insideHtmlLink[index]) return [child]
       if (!pieces || segments[index] === undefined) {
         visit(child)
         return [child]
