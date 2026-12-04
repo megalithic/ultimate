@@ -13,13 +13,13 @@ export const SELECTED = 'ext.inbox.selected'
 export const STALE_AFTER_MS = 24 * 60 * 60_000
 export const amber = 'text-amber-700 dark:text-amber-300'
 
-export const GROUPS = [
-  { id: 'decide', title: 'Decide' },
-  { id: 'test', title: 'Test' },
-  { id: 'do', title: 'Do yourself' },
-  { id: 'read', title: 'Read' },
-] as const
-export type Group = (typeof GROUPS)[number]['id']
+export const PINNED = 'ext.inbox.pinned'
+export const STALE_ON_TOP = 'ext.inbox.stale-on-top'
+export const FILTER = 'ext.inbox.filter'
+export const EXPANDED = 'ext.inbox.expanded'
+export const ALL = 'all'
+export const SHOWN_PER_BLOCK = 3
+export const KINDS = ['question', 'test', 'action', 'artifact', 'link', 'dream'] as const
 
 export type Anchor = { key: string; at: number; rank?: number }
 export type Selection = (Anchor & { open: boolean }) | null
@@ -28,12 +28,12 @@ export type Entry = Anchor &
 type Sender = { conversation?: ConversationId; from?: string }
 export type Row = Anchor &
   Sender & {
-    tag: string
     title: string
     gist?: string
     more?: number
     message?: number
-    group: Group
+    kind: string
+    pinned?: boolean
   }
 export type Answered = Sender & { id: number; at: number; title: string }
 
@@ -61,8 +61,10 @@ export const inboxItems = (
     ...provided.flat().map((item) => ({ key: item.key, at: item.at, item })),
   ].toSorted(byAge)
 
-const byAge = (a: Anchor, b: Anchor) => a.at - b.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
-const byPlace = (a: Anchor, b: Anchor) => (a.rank ?? 0) - (b.rank ?? 0) || byAge(a, b)
+const byKey = (a: Anchor, b: Anchor) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+const byAge = (a: Anchor, b: Anchor) => a.at - b.at || byKey(a, b)
+const newestFirst = (a: Anchor, b: Anchor) => b.at - a.at || byKey(a, b)
+const byPlace = (a: Anchor, b: Anchor) => (a.rank ?? 0) - (b.rank ?? 0) || newestFirst(a, b)
 
 export function shown<T extends Anchor>(entries: readonly T[], selected: Selection): T | undefined {
   if (!selected) return entries[0]
@@ -284,35 +286,73 @@ function cardLinks(message: Message) {
 }
 
 const readyToTest = /\bready (?:to|for) (?:test|try)|\b(?:try|test) (?:it|this) (?:out|now)\b/i
-const itemGroups: Record<string, Group> = {
-  action: 'do',
-  artifact: 'read',
-  link: 'read',
-  dream: 'decide',
-}
 
-export type Placed = Entry & { group: Group; rank: number; links: readonly CardLink[] }
+export type Placed = Entry & { kind: string; links: readonly CardLink[] }
+
+export function kindOf(entry: Entry, links: readonly CardLink[]) {
+  if (!entry.message) return entry.item.tag === 'preview' ? 'test' : entry.item.tag
+  return links.some((link) => link.kind === 'url' && link.preview) ||
+    readyToTest.test(lead(entry.message.text).title)
+    ? 'test'
+    : 'question'
+}
 
 export function arrange(entries: readonly Entry[]): Placed[] {
-  const placed = entries.map((entry): Placed => {
-    const links = entry.message ? cardLinks(entry.message) : []
-    const group: Group = entry.message
-      ? links.some((link) => link.kind === 'url' && link.preview) ||
-        readyToTest.test(lead(entry.message.text).title)
-        ? 'test'
-        : 'decide'
-      : (itemGroups[entry.item.tag] ?? 'do')
-    return { ...entry, links, group, rank: GROUPS.findIndex(({ id }) => id === group) }
-  })
-  return placed.toSorted(byPlace)
+  return entries
+    .map((entry): Placed => {
+      const links = entry.message ? cardLinks(entry.message) : []
+      return { ...entry, links, kind: kindOf(entry, links) }
+    })
+    .toSorted(newestFirst)
 }
 
-export const tagOf = (entry: Entry & { links?: readonly CardLink[] }) =>
-  entry.message
-    ? entry.links?.some((link) => link.kind === 'url' && link.preview)
-      ? 'preview'
-      : 'question'
-    : entry.item.tag
+export function kindCounts(placed: readonly { kind: string }[]) {
+  const counts = new Map<string, number>()
+  for (const { kind } of placed) counts.set(kind, (counts.get(kind) ?? 0) + 1)
+  const known: readonly string[] = KINDS
+  const rank = (kind: string) => (known.includes(kind) ? known.indexOf(kind) : known.length)
+  return [...counts]
+    .map(([kind, count]) => ({ kind, count }))
+    .toSorted((a, b) => rank(a.kind) - rank(b.kind) || a.kind.localeCompare(b.kind))
+}
+
+export type Pin = { key: string; at: number }
+export const BLOCKS = ['pinned', 'stale', 'rest'] as const
+export type BlockId = (typeof BLOCKS)[number]
+export type View = {
+  filter: string
+  pins: readonly Pin[]
+  staleOnTop: boolean
+  expanded: readonly string[]
+  selected?: string
+  now: number
+}
+export type Laid<T> = T & { rank: number; pinned: boolean }
+export type Block<T> = { id: BlockId; rows: Laid<T>[]; total: number; hidden: number }
+
+export const isPinned = (pins: readonly Pin[], entry: Anchor) =>
+  pins.some((pin) => pin.key === entry.key && pin.at === entry.at)
+
+export function layout<T extends Anchor & { kind: string }>(entries: readonly T[], view: View) {
+  const blockOf = (entry: T): BlockId =>
+    isPinned(view.pins, entry)
+      ? 'pinned'
+      : view.staleOnTop && view.now - entry.at > STALE_AFTER_MS
+        ? 'stale'
+        : 'rest'
+  const filtered = entries.filter((entry) => view.filter === ALL || entry.kind === view.filter)
+  const blocks = BLOCKS.map((id, rank): Block<T> => {
+    const all = filtered
+      .filter((entry) => blockOf(entry) === id)
+      .map((entry) => ({ ...entry, rank, pinned: id === 'pinned' }))
+    const capped = id !== 'rest' && !view.expanded.includes(id)
+    const rows = capped
+      ? all.filter((entry, index) => index < SHOWN_PER_BLOCK || entry.key === view.selected)
+      : all
+    return { id, rows, total: all.length, hidden: all.length - rows.length }
+  }).filter((block) => block.total > 0)
+  return { blocks, visible: blocks.flatMap((block) => block.rows) }
+}
 
 const sender = (from: Message['from'] | undefined): Sender =>
   typeof from === 'number' ? { conversation: from } : { from }
@@ -320,15 +360,15 @@ const sender = (from: Message['from'] | undefined): Sender =>
 export const senderOf = (entry: Entry): Sender =>
   sender(entry.message ? entry.message.from : entry.item.conversation)
 
-export function toRow(entry: Placed): Row {
-  const { key, at, rank, group, message, item } = entry
+export function toRow(entry: Laid<Placed>): Row {
+  const { key, at, rank, kind, pinned, message, item } = entry
   return {
     key,
     at,
     rank,
-    group,
+    kind,
+    pinned,
     ...senderOf(entry),
-    tag: tagOf(entry),
     title: readerText(message ? lead(message.text).title : item.title),
     gist: message ? message.questions?.[0]?.text : item.gist,
     more: Math.max(0, (message?.questions?.length ?? 0) - 1),

@@ -8,6 +8,7 @@ import {
   GitPullRequest,
   Globe,
   MessageSquare,
+  Pin,
 } from '@lucide/solid'
 import { createMemo, For, Show } from 'solid-js'
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
@@ -30,9 +31,12 @@ import { ConversationRef } from '../conversations/ui.solid.tsx'
 import { GrantAction } from '../reader/refs.ts'
 import { Body, MessageExtras, MessageImages } from '../messages/ui.solid.tsx'
 import { MessageQuestions } from '../questions/ui.solid.tsx'
-import { STALE_AFTER_MS, amber, asOneParagraph, lead, senderOf, tagOf } from './items.web.ts'
+import { Toggle } from '@/components/ui/toggle.solid.tsx'
+import { KindBadge } from './badge.solid.tsx'
+import { STALE_AFTER_MS, amber, asOneParagraph, kindOf, lead, senderOf } from './items.web.ts'
 import type { CardLink, Entry } from './items.web.ts'
 import { ItemFollowUp } from './points.web.ts'
+import { useView } from './view.solid.tsx'
 
 const MARKDOWN = /\.(?:md|markdown)$/i
 
@@ -128,6 +132,7 @@ export function Reading(props: {
   phone: boolean
   onBack: () => void
 }) {
+  const view = useView()
   const message = () => props.entry.message
   const text = createMemo(() => {
     const item = props.entry
@@ -183,9 +188,7 @@ export function Reading(props: {
                 </>
               )}
             </Show>
-            <span class="shrink-0 rounded border border-border/70 px-1 font-mono text-[10px] leading-4 text-muted-foreground">
-              {tagOf(props.entry)}
-            </span>
+            <KindBadge kind={kindOf(props.entry, props.entry.links ?? [])} />
             <span class="ml-auto flex items-center gap-1">
               waited
               <time
@@ -215,6 +218,21 @@ export function Reading(props: {
           </Show>
           <div class="mt-4 flex flex-wrap items-center gap-2">
             <LinkButtons links={props.entry.links ?? []} />
+            <Show when={view}>
+              {(inbox) => (
+                <Toggle
+                  aria-label={inbox().pinned(props.entry) ? 'Unpin from the top' : 'Pin to the top'}
+                  bind={[() => inbox().pinned(props.entry), () => inbox().togglePin(props.entry)]}
+                  class="text-muted-foreground data-pressed:bg-transparent data-pressed:text-foreground"
+                  size="sm"
+                  title="Pinned items stay at the top of the Inbox until they leave it"
+                  variant="ghost"
+                >
+                  <Pin class={cn('size-3.5', inbox().pinned(props.entry) && 'fill-current')} />
+                  {inbox().pinned(props.entry) ? 'Pinned' : 'Pin'}
+                </Toggle>
+              )}
+            </Show>
             <Show when={sender().conversation}>
               {(conversation) => (
                 <Button

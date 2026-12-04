@@ -27,6 +27,6 @@ export { QuestionPane } from './points.web.ts'
 export { ItemFollowUp } from './points.web.ts'
 /**
  * A waiting item, whose unique key selects it from `?inbox=<key>` or `inbox:open { key }`; `at` is when it started
- * waiting, in epoch milliseconds, and orders the list oldest first.
+ * waiting, in epoch milliseconds, and orders the list newest first.
  */
 export type { InboxItem } from './points.web.ts'

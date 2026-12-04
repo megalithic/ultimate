@@ -1,4 +1,4 @@
-Everything that waits on the user, oldest first, answered in place: the `inbox` surface, first tab after Agent. Its
+Everything that waits on the user, newest first, answered in place: the `inbox` surface, first tab after Agent. Its
 items are the open questions in the live Messages log merged with the items other extensions provide (`items.ts`);
 a question leaves the moment it is answered or dismissed, wherever
 that happened, a provided item when its provider stops listing it. Browser only: no `server.ts`, no documents, no
@@ -25,15 +25,26 @@ handoffs do not ask about drafts.
 
 ## Surface (`web.solid.tsx`)
 
-- **List**: grouped by what the user does, each group headed with its count: **Decide** (a question), **Test** (a
-  question that links a local or tailnet preview, or whose lead says it is ready to test or try), **Do yourself** (an
-  `action` item, and any provided item of a tag the Inbox does not know), **Read** (an `artifact` or `link` item); a
-  `dream` item decides. Within a group oldest first, so what waits longest leads. The header sums it up: how many
-  wait, the oldest wait and how many are stale (waiting over a day). Computed in the page (`arrange` in
-  `items.web.ts`), no model call. One row per item: the asking branch's feature chip and `#id` as the sidebar draws
-  them, a `preview` tag when it links a preview, else `question` (a provided item's own tag), the message's bold lead
-  or first line as its title, as plain text (a link's text, never its URL), its first question as the gist, and how
-  long it has waited, amber once stale.
+- **List**: one list, newest first, each row with a type badge (an outlined pill with a coloured dot, so it never
+  reads as the filled feature chip beside it): **question** sky, **test** violet (a question that links a local or
+  tailnet preview, or whose lead says it is ready to test or try, and a provided `preview` item), **action** orange,
+  **artifact** emerald, **link** teal, **dream** indigo, and any other provided tag by its own name in grey. Amber
+  stays for stale and waiting. The row also shows the asking branch's feature chip and `#id` as the sidebar draws
+  them, the message's bold lead or first line as its title, as plain text (a link's text, never its URL), its first
+  question as the gist, and how long it has waited, amber once stale. Computed in the page (`arrange` and `layout` in
+  `items.web.ts`), no model call.
+- **Filters** above the list: `All · N`, then one badge per type present with its count, in the same colours.
+  Single-select; pressing the active one again returns to All. An empty filter (its last item left) says so and
+  offers **Show all**. A card link (`?inbox=`, `inbox:open`) resets the filter to All so its item shows. On a phone
+  the filters are one row that scrolls sideways.
+- **Pinned**: the pin on a row (shown on hover or focus, always while pinned) or **Pin** in the reading pane keeps
+  an item above everything else until it leaves the Inbox, for things that must not be forgotten (a post-deploy
+  step, a portal change). A pin remembers the item's key and `at`, so an item that leaves and comes back with the
+  same key is no longer pinned.
+- **Stale**: the header's `N stale · on top` toggle, on by default, keeps items waiting over a day under the pinned
+  ones; off, they return to the list in their place. Without stale items the header shows the oldest wait instead.
+- Pinned and stale blocks show three items each, with **N more** / **less**; the shown item is never folded away.
+  Each item appears once: pinned beats stale, stale beats the list. The filter applies to every block.
 - **Reading pane** for the selected item: the title with inline Markdown and working links, without title images,
   the rest of the text (messages' `Body`), its forwarded images
   (`MessageImages`), a button for every link on the card (`linksOf`: the text, its questions and their options'
@@ -44,19 +55,24 @@ handoffs do not ask about drafts.
   itself or its sender. Then **Open in branch #id** (messages'
   `messages:open {conversation, message}`), and the answer card itself (questions' `MessageQuestions`). An extension
   providing `QuestionPane` (`ui.solid.tsx`) may take a question's pane over: side-chat shows the question's side chat there
-  while it is in front. When the shown item leaves, the one that took its place, the next oldest, shows.
-- **Keys** (desktop): `j`/`k` move the selection, `⇧O` opens the branch (plain `o` is the card's "Something else…"),
+  while it is in front. When the shown item leaves, the one that took its place, the next row in the list, shows.
+- **Keys** (desktop): `j`/`k` move the selection through the rows on screen (the filter and folded blocks
+  applied), `⇧O` opens the branch (plain `o` is the card's "Something else…"),
   and the card's own keys (1–9, letters, ↵, ⇧↵) answer the shown item: the Inbox passes `keys` to the card. A
   branch's transcript keeps its own rule (`keyCard`) when the Inbox is not on screen.
 - **Phone**: the list full width; a tap shows the item full screen with a back arrow, the answer card after the text.
 - **Zero**: "Nothing waits on you", the questions answered or dismissed today, and **Back to @ultimate**.
 
-The durable UI key `ext.inbox.selected` holds `{ key, at, open }`. The list and the reading pane show that key if
-present. If it leaves, they show the next one in the list's order (by group, age, then key), or the last entry if none is
-that new, and the selection moves to that entry, so a newer arrival never takes its place.
-With no selection they show the list's first entry. Desktop ignores `open`; the phone's back arrow clears `open` without
-forgetting the selection. The selection also keeps its entry's group `rank`, so the successor is the next one in the
-list's grouped order.
+The durable UI key `ext.inbox.selected` holds `{ key, at, rank, open }`, `rank` being its block (pinned, stale,
+list). The list and the reading pane show that key if present. If it leaves, they show the next row after it in the
+list's order (by block, then newest first), or the last row if none follows, and the selection moves to that row, so
+a newer arrival never takes its place. With no selection they show the first row. Desktop ignores `open`; the phone's
+back arrow clears `open` without forgetting the selection.
+
+The view keeps four more durable keys: `ext.inbox.pinned` (`{ key, at }[]`, shared by every viewer and device, and
+pruned of items that left the next time a pin changes), and per viewer `ext.inbox.filter`, `ext.inbox.stale-on-top`
+and `ext.inbox.expanded` (the blocks showing all their items). The sidebar row, the To-dos row, the rail badge and
+the app badge count everything, whatever the filter.
 
 `?inbox=<key>` on load opens the surface at that entry and removes the parameter from the address. The
 `inbox:open {key}` event does the same at runtime (a push notification's tap, `extensions/push`). A plain number, in

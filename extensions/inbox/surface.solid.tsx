@@ -2,11 +2,12 @@ import { Inbox as InboxIcon } from '@lucide/solid'
 import { createEffect, createMemo, For, Show } from 'solid-js'
 import { Header, Sidebar, useProvided, useNow, useSurface, useViewport } from '@/sdk/solid'
 import { Badge, LinkOverlay, SidebarRow, Zero, showOnAppIcon } from './chrome.solid.tsx'
-import { SURFACE, answeredToday, arrange, toRow } from './items.web.ts'
+import { SURFACE, answeredToday, arrange } from './items.web.ts'
 import { List } from './list.solid.tsx'
 import { QuestionPane } from './points.web.ts'
 import { Reading } from './reading.solid.tsx'
 import { useSelection } from './selection.solid.tsx'
+import { ViewContext, useInboxView } from './view.solid.tsx'
 import { Waiting } from './ui.solid.tsx'
 
 export function Inbox() {
@@ -15,8 +16,8 @@ export function Inbox() {
   const phone = () => viewport() !== 'desktop'
   const now = useNow(60_000)
   const placed = createMemo(() => arrange(entries()))
-  const { item, selected, setSelected } = useSelection(placed)
-  const rows = createMemo(() => placed().map(toRow))
+  const view = useInboxView(placed, now)
+  const { item, selected, setSelected } = useSelection(view.visible)
   const paneFailures = (<span class="contents" />) as HTMLElement
   const close = () => setSelected((current) => current && { ...current, open: false })
   const takeover = useProvided(
@@ -48,43 +49,45 @@ export function Inbox() {
     </Show>
   )
   return (
-    <div class="flex min-h-0 flex-1">
-      <Sidebar />
-      <main class="flex min-w-0 flex-1 flex-col">
-        <Show when={!phone() || !reading()}>
-          <Header>
-            <span class="flex shrink-0 items-center gap-2 text-[13px] font-medium">
-              <InboxIcon class="size-4 text-muted-foreground" />
-              Inbox <Badge count={entries().length} />
-            </span>
-          </Header>
-        </Show>
-        <div class="flex flex-col gap-1 px-3 has-[[data-extension-error]]:py-1.5">
-          {failures}
-          {paneFailures}
-        </div>
-        <Show
-          when={entries().length > 0 || takeover() != null}
-          fallback={<Zero today={answeredToday(messages(), now())} />}
-        >
-          <Show
-            when={!phone()}
-            fallback={
-              <Show when={reading()} fallback={<List phone rows={rows()} />}>
-                {pane()}
-              </Show>
-            }
-          >
-            <div class="flex min-h-0 flex-1">
-              <div class="flex w-[24rem] shrink-0 flex-col border-r border-border/70">
-                <List phone={false} rows={rows()} />
-              </div>
-              {pane()}
-            </div>
+    <ViewContext value={view}>
+      <div class="flex min-h-0 flex-1">
+        <Sidebar />
+        <main class="flex min-w-0 flex-1 flex-col">
+          <Show when={!phone() || !reading()}>
+            <Header>
+              <span class="flex shrink-0 items-center gap-2 text-[13px] font-medium">
+                <InboxIcon class="size-4 text-muted-foreground" />
+                Inbox <Badge count={entries().length} />
+              </span>
+            </Header>
           </Show>
-        </Show>
-      </main>
-    </div>
+          <div class="flex flex-col gap-1 px-3 has-[[data-extension-error]]:py-1.5">
+            {failures}
+            {paneFailures}
+          </div>
+          <Show
+            when={entries().length > 0 || takeover() != null}
+            fallback={<Zero today={answeredToday(messages(), now())} />}
+          >
+            <Show
+              when={!phone()}
+              fallback={
+                <Show when={reading()} fallback={<List phone view={view} />}>
+                  {pane()}
+                </Show>
+              }
+            >
+              <div class="flex min-h-0 flex-1">
+                <div class="flex w-[24rem] shrink-0 flex-col border-r border-border/70">
+                  <List phone={false} view={view} />
+                </div>
+                {pane()}
+              </div>
+            </Show>
+          </Show>
+        </main>
+      </div>
+    </ViewContext>
   )
 }
 
