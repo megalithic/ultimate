@@ -2,6 +2,7 @@ import { parseEntryId, offsetEntryId } from '../../lib/ids.shared.ts'
 import type {
   ConversationId,
   Cursor,
+  EntryId,
   SubmissionRecord,
   TaskRecord,
   Tx,
@@ -147,6 +148,20 @@ export function diagnose(error: string, assistant?: AssistantMessage) {
       hint: `Log in to ${provider ?? 'the provider'} again: ⌘K → Log in to a provider`,
       temporary: false,
     }
+  const status = /Incomplete Claude Code upstream response \(status (4\d\d)\b/.exec(error)?.[1]
+  if (
+    (status !== undefined && status !== '408' && status !== '429') ||
+    /\b400\b|\binvalid_request_error\b/i.test(error)
+  )
+    return {
+      hint:
+        "The provider rejects this conversation's stored history, so every retry and every new message fails the same way. " +
+        (/image/i.test(error)
+          ? 'An image in its history is too large for the provider: message it once, since coding-tools shrinks oversized history images on the next request; if that fails the same way, compact it (sidebar row menu → Compact context) or hand its work to a fresh branch'
+          : 'Hand its work to a fresh branch, and report the error'),
+      temporary: false,
+      deterministic: true,
+    }
   return {
     temporary:
       /^Incomplete Claude Code upstream response \(status (200|unknown),/.test(error) ||
@@ -247,6 +262,8 @@ type WatchdogInput = Failure & {
   temporary: boolean
   until: number
   delivery?: true
+  deterministic?: true
+  userInputs?: EntryId[]
 }
 
 export default function watchdog(host: ExtensionHost) {
@@ -308,7 +325,7 @@ export default function watchdog(host: ExtensionHost) {
           ...(retries > 1 ? { retries } : {}),
           ...(hint ? { hint } : {}),
         }
-        const content = `[run failed] #${conversation} "${title}": ${error}. Last step: ${step}.${retries ? ` After ${retries === 1 ? 'one automatic retry' : `${retries} automatic retries`}.` : ''}${hint ? ` ${hint}.` : ''}`
+        const content = `[run failed] #${conversation} "${title}": ${error}. Last step: ${step}.${retries ? ` After ${retries === 1 ? 'one automatic retry' : `${retries} automatic retries`}.` : ''}${hint ? ` ${hint}.` : ''}${(task.input.userInputs ?? []).map((id) => ` Its unanswered input from the user: entry ${id}.`).join('')}`
         if (recipient === conversation && !task.input.delivery) {
           const own = (await runtime.conversation(conversation, ctx))!
           await own.submit(
@@ -324,7 +341,7 @@ export default function watchdog(host: ExtensionHost) {
           await target.submit(
             {
               type: 'input',
-              content: `${content}\nCheck the conversation; resume it with a message, or tell the user if it needs them.`,
+              content: `${content}\n${task.input.deterministic ? 'Check the conversation and follow the hint: retrying the same history fails the same way.' : 'Check the conversation; resume it with a message, or tell the user if it needs them.'}`,
               entry: { kind: FailureEntry.kind, data },
               requestId: `watchdog-report:${failedTask}`,
               whenBusy: 'steer',
@@ -437,7 +454,20 @@ export default function watchdog(host: ExtensionHost) {
         throw new Error('Watchdog needs @ultimate to report a failed run')
       if (task.state.status !== 'terminal' || task.state.outcome.status !== 'failed') return
       const error = task.state.outcome.error.message
-      const { hint, temporary } = diagnose(error, info.assistant)
+      const { hint, temporary, deterministic } = diagnose(error, info.assistant)
+      const userInputs: EntryId[] = []
+      for (const input of runInputs) {
+        if (input.entry === undefined || input.requestId?.startsWith('board:')) continue
+        const entry = await tx.entry(input.entry)
+        if (
+          entry?.kind === 'pi.user' &&
+          entry.data &&
+          typeof entry.data === 'object' &&
+          !Array.isArray(entry.data) &&
+          typeof entry.data.device === 'string'
+        )
+          userInputs.push(entry.id)
+      }
       const retries = await retriesBefore(tx, recipient, runInputs)
       await tx.createTask(
         Watchdog,
@@ -452,6 +482,8 @@ export default function watchdog(host: ExtensionHost) {
           retried: retries > 0,
           retries,
           temporary,
+          ...(deterministic ? { deterministic } : {}),
+          ...(userInputs.length ? { userInputs } : {}),
           until: (task.endedAt ?? Date.now()) + retryDelay(retries),
         },
         { conversationId: recipient, ownership: { kind: 'conversation' }, background: true },

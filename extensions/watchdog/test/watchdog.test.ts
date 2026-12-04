@@ -47,6 +47,10 @@ const error = (text = 'invalid model configuration') =>
 const overloaded = 'Our servers are currently overloaded. Please try again later.'
 const rateHint =
   'Still rate limited after Pi’s retries; once the limit resets (or the agent has another model), resume this conversation with a message'
+const historyHint =
+  "The provider rejects this conversation's stored history, so every retry and every new message fails the same way. "
+const rejectedImage =
+  'Incomplete Claude Code upstream response (status 400, capture incomplete, native retries denied 2, upstream said: messages.347.content.0.image.source.base64.data: At least one of the image dimensions exceed max allowed size for many-image requests: 3000 pixels)'
 const model = { provider: 'faux', modelId: 'faux-1' }
 const Anchor = defineTask<null, { phase: 'done' }, null>({
   name: 'watchdog-test.anchor',
@@ -981,7 +985,27 @@ it.each([
   [
     'Incomplete Claude Code upstream response (status 400, capture incomplete, upstream said: A maximum of 4 blocks with cache_control may be provided. Found 5.)',
     false,
-    undefined,
+    historyHint + 'Hand its work to a fresh branch, and report the error',
+    true,
+  ],
+  [
+    rejectedImage,
+    false,
+    historyHint +
+      'An image in its history is too large for the provider: message it once, since coding-tools shrinks oversized history images on the next request; if that fails the same way, compact it (sidebar row menu → Compact context) or hand its work to a fresh branch',
+    true,
+  ],
+  [
+    '400 Bad Request: invalid message',
+    false,
+    historyHint + 'Hand its work to a fresh branch, and report the error',
+    true,
+  ],
+  [
+    'invalid_request_error: invalid message',
+    false,
+    historyHint + 'Hand its work to a fresh branch, and report the error',
+    true,
   ],
   [overloaded, true, undefined],
   // A provider that went silent: no silent retries from Pi, one visible retry here.
@@ -1021,9 +1045,13 @@ it.each([
     false,
     undefined,
   ],
-] as const)('diagnoses %s', (text, temporary, hint) => {
+] as const)('diagnoses %s', (text, temporary, hint, deterministic?: boolean) => {
   const message = error(text)
-  expect(diagnose(text, message)).toEqual(hint ? { hint, temporary } : { temporary })
+  expect(diagnose(text, message)).toEqual({
+    temporary,
+    ...(hint ? { hint } : {}),
+    ...(deterministic ? { deterministic } : {}),
+  })
 })
 
 it('prunes receipts.tasks entries at or below highWater while keeping active receipts above it', async () => {
@@ -1079,4 +1107,44 @@ it('prunes receipts.tasks entries at or below highWater while keeping active rec
   expect(afterRelease.tasks).toEqual({})
   expect(afterRelease.highWater!).toBeGreaterThanOrEqual(Number(activeBeforeReopen[0]))
   expect(await f.entries()).toHaveLength(2)
+})
+
+it("reports a rejected history with its own hint and names a local writer's input without a login", async () => {
+  const f = await fixture((transcript) =>
+    inputText(transcript) === 'fail' ? error(rejectedImage) : fauxAssistantMessage('ok'),
+  )
+  const branch = await f.conversation('Export diagram')
+  const conversation = (await f.harness.conversation(branch, context))!
+  const receipt = await conversation.submit(
+    {
+      type: 'input',
+      content: 'fail',
+      entry: { kind: 'pi.user', data: { device: 'desktop chrome on macos' } },
+    },
+    context,
+  )
+  const failed = await receipt.wait(context)
+  await until(async () => (await f.entries()).length === 1)
+  const report = (await f.entries())[0].model![0]
+  if (report.role !== 'user') throw new Error('Expected failure report input')
+  expect(report.content).toContain(`Its unanswered input from the user: entry ${failed.entry}.`)
+  expect(report.content).toContain(
+    'Check the conversation and follow the hint: retrying the same history fails the same way.',
+  )
+  expect(report.content).not.toContain('resume it with a message, or tell the user')
+  expect((await f.tasks())[0].input).toMatchObject({ temporary: false, deterministic: true })
+})
+
+it("does not name an automatic input without a writer as the user's", async () => {
+  const f = await fixture((transcript) =>
+    inputText(transcript) === 'fail' ? error(rejectedImage) : fauxAssistantMessage('ok'),
+  )
+  const branch = await f.conversation('Export diagram')
+  const conversation = (await f.harness.conversation(branch, context))!
+  const receipt = await conversation.submit({ type: 'input', content: 'fail' }, context)
+  await receipt.wait(context)
+  await until(async () => (await f.entries()).length === 1)
+  const report = (await f.entries())[0].model![0]
+  if (report.role !== 'user') throw new Error('Expected failure report input')
+  expect(report.content).not.toContain('Its unanswered input from the user')
 })

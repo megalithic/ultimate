@@ -60,6 +60,7 @@ import { inProcess } from '../../lib/errors.shared.ts'
 import { getOrThrow } from '@earendil-works/pi-durable/env'
 import { bashRefusal, readRefusal } from './refusals.ts'
 import { createsExtension, skillHints, SkillHints } from './skill-hints.ts'
+import { imageFitHooks } from './image-fit.ts'
 
 const homesOf = (userHome: string) => [...new Set([userHome, homedir()])]
 
@@ -530,6 +531,7 @@ export default function codingTools(
   })
   return defineExtension({
     name: 'coding-tools',
+    hooks: imageFitHooks(host.images),
     tasks: [StopBackground],
     tools: [
       refusingSecretReads(createReadTool({ images: host.images }), host.userHome, hints.read),

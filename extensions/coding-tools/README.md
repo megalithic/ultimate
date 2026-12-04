@@ -64,3 +64,20 @@ whenever it is unset, and every shell would inherit it: a project's tests would 
 in the user's own terminal or CI.
 
 `server.ts` installs Pi Durable's read, write, edit, and bash tools (named `coding-tools`, like this folder). `web.solid.tsx` registers one renderer per tool name under `tools`; `diff.ts` turns the edit tool's `details.patch` (or Pi's display `details.diff`) into rows.
+
+## Image fitting
+
+Images are fitted to the conversation model's limits before storage and before every provider request. The
+`afterTool` hook reuses Pi Durable's `createFitImagesExtension` for top-level tool results, including MCP results and
+codemode `image()` output. The default cap is 2000 pixels per side, matching `read` and `browser`.
+
+The `beforeRequest` guard reads PNG, JPEG, GIF and WebP headers in user and tool-result messages and shrinks oversized
+images for that request only, without rewriting storage. It substitutes an omission note if fitting fails. A bounded
+cache keeps the last 64 fitted results; model-limit changes invalidate them. This guard revives conversations whose
+stored history already holds an oversized image.
+
+[Anthropic's vision rules](https://platform.claude.com/docs/en/build-with-claude/vision) require each side to be at most
+3000 pixels when a request contains more than 20 images. Both hooks apply the model's cap regardless of image count.
+
+This lives in `coding-tools` because conversations store their extension list, so a new extension never reaches
+existing conversations.
