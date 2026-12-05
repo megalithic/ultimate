@@ -11,6 +11,12 @@ import { createMemo, createSignal, For, Show } from 'solid-js'
 import { Button, buttonVariants } from '@/components/ui/button.solid.tsx'
 import { Textarea } from '@/components/ui/input.solid.tsx'
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog.solid.tsx'
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -20,6 +26,8 @@ import { cn, ROOT, showSurface, switchConversation, useConversations, useDocOf }
 import { StandingDoc } from '../subagents/refs.ts'
 import { limits, sendProblem } from './comments.web.ts'
 import type { Drafts } from './comments.web.ts'
+
+export type SendTarget = ConversationId | 'new'
 
 export function Footer(props: {
   drafts: Drafts
@@ -32,7 +40,7 @@ export function Footer(props: {
   shown?: ConversationId
   sending: boolean
   error?: string
-  onSend: (target?: ConversationId) => Promise<void>
+  onSend: (target?: SendTarget) => Promise<void>
 }) {
   const conversations = useConversations()
   const standing = useDocOf(() => ROOT, StandingDoc)
@@ -60,6 +68,8 @@ export function Footer(props: {
     })
   })
   const [noting, setNoting] = createSignal(false)
+  const [renewing, setRenewing] = createSignal(false)
+  const renewable = () => props.thread !== undefined && props.origin !== undefined
   const count = () => props.drafts.comments.length
   const over = () => count() > limits.comments
   const problem = () => sendProblem(props.drafts)
@@ -161,7 +171,11 @@ export function Footer(props: {
                   : `Send to #${props.thread}`}
               <ArrowRightIcon />
             </Button>
-            <DropdownMenu onAction={(value) => props.onSend(Number(value) as ConversationId)}>
+            <DropdownMenu
+              onAction={(value) =>
+                value === 'new' ? setRenewing(true) : props.onSend(Number(value) as ConversationId)
+              }
+            >
               <DropdownMenuTrigger
                 aria-label="Send review to another conversation"
                 class={cn(
@@ -180,8 +194,44 @@ export function Footer(props: {
                     </DropdownMenuItem>
                   )}
                 </For>
+                <Show when={renewable()}>
+                  <DropdownMenuItem
+                    class="border-t border-border/60"
+                    data-reader-renew=""
+                    value="new"
+                  >
+                    Send review to a new thread for this file…
+                  </DropdownMenuItem>
+                </Show>
               </DropdownMenuContent>
             </DropdownMenu>
+            <Dialog onOpenChange={setRenewing} open={renewing()}>
+              <DialogContent class="gap-0 overflow-hidden p-0 sm:max-w-md" showCloseButton={false}>
+                <div class="px-5 pt-5 pb-4">
+                  <DialogTitle class="text-[15px]">Start a new thread for this file?</DialogTitle>
+                  <DialogDescription class="mt-2 text-[13px] leading-relaxed text-muted-foreground">
+                    This review starts a new branch of #{props.origin}, and later Sends on this file
+                    go to it. #{props.thread} stays as it is, but the new thread does not see the
+                    comments sent there.
+                  </DialogDescription>
+                </div>
+                <div class="flex justify-end gap-2 border-t border-border/70 bg-sidebar px-5 py-3">
+                  <Button onClick={() => setRenewing(false)} size="sm" variant="ghost">
+                    Cancel
+                  </Button>
+                  <Button
+                    data-reader-renew-confirm=""
+                    onClick={() => {
+                      setRenewing(false)
+                      void props.onSend('new')
+                    }}
+                    size="sm"
+                  >
+                    Send to new thread
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
           </div>
         </div>
       </div>

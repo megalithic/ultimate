@@ -75,6 +75,12 @@ the main Send on the file goes to it. Threads are kept by the file's absolute pa
 the root conversation (`threads.ts`, `server.ts` `thread`). A thread whose conversation is gone is replaced by a new
 branch on the next Send. With a thread, the file is read from the conversation the thread branched from.
 
+A file whose thread is live can be re-pointed: the Send menu's last item, **Send review to a new thread for this
+file…**, asks first (the new thread does not see the comments sent to the old one), then sends this review with
+`thread { fresh: true }`. That branches the conversation the old thread came from again, as on a first Send, and
+overwrites the file's entry, so later Sends and the docked thread follow the new one. The old conversation is left as
+it is. It sends the pending comments like any Send; a comment still being written stays in its composer.
+
 The branch is made through lineage's `branch` service with `deliver: false`: a fork of that conversation at its latest
 entry, inheriting its history (from a root, its memory brief instead), model and thinking level, in the project root
 without a worktree, and its prompt names the file. The footer's button reads `Send to new thread` until then,
@@ -123,7 +129,8 @@ browser refuses to clear them, the bar reads `Sent to #<id>, but its drafts coul
 ## Send to…
 
 The main Send button keeps using the file's thread. Its adjoining menu sends the same review directly to the
-shown conversation, @ultimate, or one of five recent conversations, without creating or changing the file's thread.
+shown conversation, @ultimate, or one of five recent conversations, without creating or changing the file's thread;
+or, once the file has a thread, to a new thread for it (above).
 Draft clearing is unchanged; the result bar identifies the conversation that received it.
 
 ## Decisions
@@ -155,7 +162,8 @@ User-only actions (`refs.ts`), so codemode cannot call them:
 - `files { conversation? }` → `{ files: [{ path, mtime }], truncated }`: `git ls-files -co --exclude-standard`
   markdown in the checkout, newest first, at most 2,000.
 - `thread { path, conversation }` → `{ id, from, path, started }`: the file's thread, the file resolved as `read` does
-  from `conversation`. Two calls at once for one file start one branch.
+  from `conversation`. Two calls at once for one file start one branch. `fresh: true` starts a new branch even when the
+  file's thread is live and records it as the file's thread; it waits for a plain call already running for the file.
 
 ## Privacy
 

@@ -1,4 +1,5 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
+import { settled } from '../../lib/errors.shared.ts'
 import type { Thread } from './refs.ts'
 
 export const threadPrompt = (path: string, absolute: string) =>
@@ -19,17 +20,22 @@ export type ThreadDeps = {
   record(absolute: string, thread: Thread): Promise<void>
 }
 
-const starting = new Map<string, Promise<{ thread: Thread; started: boolean }>>()
+const starting = new Map<
+  string,
+  { fresh: boolean; run: Promise<{ thread: Thread; started: boolean }> }
+>()
 
 export function threadFor(
   deps: ThreadDeps,
   file: { absolute: string; path: string },
   from: ConversationId,
+  fresh = false,
 ) {
   const running = starting.get(file.absolute)
-  if (running) return running
+  if (running && (running.fresh || !fresh)) return running.run
   const run = (async () => {
-    const found = await deps.find(file.absolute)
+    if (running) await settled(running.run)
+    const found = fresh ? undefined : await deps.find(file.absolute)
     if (found) return { thread: found, started: false }
     const { id } = await deps.branch({
       from,
@@ -40,7 +46,9 @@ export function threadFor(
     const thread = { id, from, path: file.path }
     await deps.record(file.absolute, thread)
     return { thread, started: true }
-  })().finally(() => starting.delete(file.absolute))
-  starting.set(file.absolute, run)
+  })().finally(() => {
+    if (starting.get(file.absolute)?.run === run) starting.delete(file.absolute)
+  })
+  starting.set(file.absolute, { fresh, run })
   return run
 }

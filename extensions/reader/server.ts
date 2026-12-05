@@ -223,7 +223,10 @@ export const actions = {
       await rootsOf(host, from),
       await grantsOf(host),
     )
-    const { thread, started } = await threadFor(threadDeps(host), file, from)
+    const fresh = fieldOf(args, 'fresh')
+    if (fresh !== undefined && typeof fresh !== 'boolean')
+      throw new Error('fresh must be a boolean')
+    const { thread, started } = await threadFor(threadDeps(host), file, from, fresh)
     return { ...thread, started }
   }),
 }

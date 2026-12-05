@@ -71,3 +71,31 @@ it('replaces a thread whose conversation is gone with a new branch', async () =>
   expect(next.thread.id).not.toBe(first.thread.id)
   expect(branches).toHaveLength(2)
 })
+
+it('starts a new thread for a file whose thread is live when asked fresh, and points the file at it', async () => {
+  const { deps, threads, live, branches } = world()
+  const first = await threadFor(deps, plan, id(7))
+  const same = await threadFor(deps, plan, id(7))
+  expect(same).toEqual({ thread: first.thread, started: false })
+  const fresh = await threadFor(deps, plan, id(1), true)
+  expect(fresh.started).toBe(true)
+  expect(fresh.thread).toEqual({ id: 101, from: 1, path: 'docs/plan.md' })
+  expect(threads.get(plan.absolute)).toEqual(fresh.thread)
+  expect(live.has(first.thread.id)).toBe(true)
+  expect(await threadFor(deps, plan, id(7))).toEqual({ thread: fresh.thread, started: false })
+  expect(branches).toHaveLength(2)
+})
+
+it('starts one fresh thread for two fresh Sends at once, after a plain Send already running', async () => {
+  const { deps, threads, branches } = world()
+  const plain = threadFor(deps, plan, id(7))
+  const [a, b] = await Promise.all([
+    threadFor(deps, plan, id(7), true),
+    threadFor(deps, plan, id(7), true),
+  ])
+  expect((await plain).thread.id).toBe(100)
+  expect(a.thread.id).toBe(101)
+  expect(b).toBe(a)
+  expect(threads.get(plan.absolute)?.id).toBe(101)
+  expect(branches).toHaveLength(2)
+})

@@ -78,6 +78,7 @@ import { Documents } from './documents.solid.tsx'
 import { ExportMenu } from './export.solid.tsx'
 import { exportFooter } from './export.web.ts'
 import { Footer, SentBar } from './footer.solid.tsx'
+import type { SendTarget } from './footer.solid.tsx'
 import { FolderSidebar } from './folder.solid.tsx'
 import { ImageConversation } from './image.solid.tsx'
 import { InReadFile, reachedLine, useLineTarget, usePath } from './link.solid.tsx'
@@ -316,17 +317,19 @@ function Opened(props: ReaderProps & { phone: boolean }) {
     sent: ReadFile,
     from: ConversationId,
     snapshot: Drafts,
-    target?: ConversationId,
+    target?: SendTarget,
   ) => {
     const lines = sent.text.replace(/\r\n?/g, '\n').split('\n')
     const recipient =
-      target ??
-      (
-        await api.action(ThreadAction, {
-          path: sent.absolute,
-          conversation: from,
-        })
-      ).id
+      typeof target === 'number'
+        ? target
+        : (
+            await api.action(ThreadAction, {
+              path: sent.absolute,
+              conversation: from,
+              ...(target === 'new' && { fresh: true }),
+            })
+          ).id
     const result = await api.action(SendAction, {
       conversation: recipient,
       spec: readSpec(sent.absolute),
@@ -351,7 +354,7 @@ function Opened(props: ReaderProps & { phone: boolean }) {
     return result.conversation
   }
 
-  const send = async (target?: ConversationId) => {
+  const send = async (target?: SendTarget) => {
     const shownFile = data()
     const from = props.origin
     const key = storeKey()

@@ -94,6 +94,6 @@ export const FilesAction = actionRef<{ conversation?: ConversationId } | null, R
  * branch while it exists, else a new branch of `conversation` that delivers nothing yet; `started` says it is new.
  */
 export const ThreadAction = actionRef<
-  { path: string; conversation: ConversationId },
+  { path: string; conversation: ConversationId; fresh?: boolean },
   Thread & { started: boolean }
 >('reader', 'thread')
